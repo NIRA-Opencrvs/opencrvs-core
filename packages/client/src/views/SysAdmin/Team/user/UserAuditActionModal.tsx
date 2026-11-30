@@ -18,8 +18,7 @@ import {
 import { injectIntl, WrappedComponentProps } from 'react-intl'
 import { buttonMessages } from '@client/i18n/messages'
 import { messages } from '@client/i18n/messages/views/sysAdmin'
-import { createNamesMap } from '@client/utils/data-formatting'
-import { LANG_EN } from '@client/utils/constants'
+import { formatUserName } from '@client/utils/userUtils'
 import { IUserAuditForm } from '@client/user/user-audit'
 import { IStoreState } from '@client/store'
 import { connect, useSelector } from 'react-redux'
@@ -120,9 +119,7 @@ function UserAuditActionModalComponent(
   ]
 
   if (user) {
-    name =
-      (createNamesMap(user.name)[intl.locale] as string) ||
-      (createNamesMap(user.name)[LANG_EN] as string)
+    name = formatUserName(user.name, intl.locale)
   }
 
   useEffect(() => {

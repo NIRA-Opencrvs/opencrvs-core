@@ -10,7 +10,6 @@
  */
 import { storage } from '@opencrvs/client/src/storage'
 import { FetchUserQuery, HumanName } from '@client/utils/gateway'
-import { createNamesMap } from './data-formatting'
 import { LANG_EN } from './constants'
 import { useSelector } from 'react-redux'
 import { IStoreState } from '@client/store'
@@ -45,14 +44,37 @@ export function getIndividualNameObj(
     }) || individualNameArr[0]
   )
 }
+interface NameFields {
+  use?: string | null
+  firstNames?: string | null
+  middleName?: string | null
+  familyName?: string | null
+}
+
+export function formatUserName(
+  names: ReadonlyArray<NameFields | null> | null | undefined,
+  language: string = LANG_EN
+): string {
+  if (!names || names.length === 0) {
+    return ''
+  }
+
+  const nameObj =
+    names.find((name) => Boolean(name) && name?.use === language) ??
+    names.find((name) => Boolean(name))
+
+  if (!nameObj) {
+    return ''
+  }
+
+  return [nameObj.familyName, nameObj.firstNames, nameObj.middleName]
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+}
 
 export function getUserName(userDetails: UserDetails | null) {
-  return (
-    (userDetails &&
-      userDetails.name &&
-      createNamesMap(userDetails.name)[LANG_EN]) ||
-    ''
-  )
+  return formatUserName(userDetails?.name)
 }
 
 export function useAuthentication() {

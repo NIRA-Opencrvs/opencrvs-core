@@ -19,7 +19,7 @@ import { Frame } from '@opencrvs/components/lib/Frame'
 import { IntlShape, useIntl } from 'react-intl'
 import { useNavigate, useParams } from 'react-router-dom'
 import { GET_USER } from '@client/user/queries'
-import { getLocalisedName } from '@client/utils/data-formatting'
+import { formatUserName } from '@client/utils/userUtils'
 import { AvatarSmall } from '@client/components/Avatar'
 import { GenericErrorToast } from '@client/components/GenericErrorToast'
 import { HistoryNavigator } from '@client/components/Header/HistoryNavigator'
@@ -81,7 +81,7 @@ const transformUserQueryResult = (
               '')) ||
         ''
     },
-    name: getLocalisedName(intl, userData.name[0]),
+    name: formatUserName(userData.name, intl.locale),
     role: userData.role,
     number: userData.mobile,
     email: userData.email,

@@ -30,7 +30,7 @@ import {
   RegistrationType
 } from '@client/utils/gateway'
 import { generateLocations } from '@client/utils/locationUtils'
-import { getName } from '@client/views/RecordAudit/utils'
+import { formatUserName } from '@client/utils/userUtils'
 import {
   IPerformanceSelectOption,
   PerformanceSelect
@@ -396,11 +396,7 @@ function RegistrationListComponent(props: IProps) {
     name: (
       <Stack>
         <AvatarSmall
-          name={
-            result.registrarPractitioner?.name
-              ? getName(result.registrarPractitioner.name, 'en')
-              : ''
-          }
+          name={formatUserName(result.registrarPractitioner?.name, 'en')}
           avatar={result.registrarPractitioner?.avatar}
         />
         <>
@@ -415,16 +411,10 @@ function RegistrationListComponent(props: IProps) {
                 )
               }}
             >
-              {result.registrarPractitioner?.name
-                ? getName(result.registrarPractitioner.name, 'en')
-                : ''}
+              {formatUserName(result.registrarPractitioner?.name, 'en')}
             </Link>
           ) : (
-            String(
-              result.registrarPractitioner?.name
-                ? getName(result.registrarPractitioner.name, 'en')
-                : ''
-            )
+            String(formatUserName(result.registrarPractitioner?.name, 'en'))
           )}
         </>
       </Stack>

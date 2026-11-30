@@ -22,6 +22,7 @@ import { messages } from '@client/i18n/messages/views/performance'
 import { formatUrl, generateWorkflowStatusUrl } from '@client/navigation'
 import { LANG_EN } from '@client/utils/constants'
 import { createNamesMap } from '@client/utils/data-formatting'
+import { formatUserName } from '@client/utils/userUtils'
 import { EVENT_OPTIONS } from '@client/views/Performance/FieldAgentList'
 import { PerformanceSelect } from '@client/views/SysAdmin/Performance/PerformanceSelect'
 import { SORT_ORDER } from '@client/views/SysAdmin/Performance/reports/completenessRates/CompletenessDataTable'
@@ -480,14 +481,7 @@ function WorkflowStatusComponent(props: WorkflowStatusProps) {
 
           const user = eventProgress.startedBy
           starterPractitionerName =
-            (user &&
-              user.name &&
-              ((createNamesMap(user.name as GQLHumanName[])[
-                intl.locale
-              ] as string) ||
-                (createNamesMap(user.name as GQLHumanName[])[
-                  LANG_EN
-                ] as string))) ||
+            formatUserName(user?.name as GQLHumanName[], intl.locale) ||
             eventProgress.startedByFacility ||
             ''
           if (eventProgress.startedBy != null) {

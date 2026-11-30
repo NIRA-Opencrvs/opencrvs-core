@@ -23,7 +23,7 @@ import {
 import { Icon } from '@opencrvs/components/lib/Icon'
 import { AvatarSmall } from '@client/components/Avatar'
 import { IStoreState } from '@client/store'
-import { UserDetails, getIndividualNameObj } from '@client/utils/userUtils'
+import { UserDetails, formatUserName } from '@client/utils/userUtils'
 import { getLanguage } from '@client/i18n/selectors'
 import { getUserDetails } from '@client/profile/profileSelectors'
 import { redirectToAuthentication } from '@client/profile/profileActions'
@@ -77,19 +77,7 @@ const ProfileMenuComponent = ({
   const getUserName = (
     language: string,
     userDetails: UserDetails | null
-  ): string => {
-    let userName = ''
-
-    if (userDetails && userDetails.name) {
-      const nameObj = getIndividualNameObj(userDetails.name, language)
-
-      if (nameObj) {
-        userName = `${String(nameObj.familyName)} ${String(nameObj.firstNames)}`
-      }
-    }
-
-    return userName
-  }
+  ): string => formatUserName(userDetails?.name, language)
 
   const getMenuHeader = (
     language: string,

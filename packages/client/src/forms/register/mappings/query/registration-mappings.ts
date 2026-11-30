@@ -41,8 +41,7 @@ import {
   countryAlpha3toAlpha2,
   getLocationHierarchy
 } from '@client/utils/locationUtils'
-import { createNamesMap } from '@client/utils/data-formatting'
-import { LANG_EN } from '@client/utils/constants'
+import { formatUserName } from '@client/utils/userUtils'
 
 /** @deprecated Use userTransformer instead */
 export const roleUserTransformer = (
@@ -160,7 +159,7 @@ export const localPhoneTransformer =
   }
 
 const getUserFullName = (history: History): string => {
-  return history?.user?.name ? createNamesMap(history.user.name)[LANG_EN] : ''
+  return formatUserName(history?.user?.name)
 }
 
 const getUserRole = (history: History): MessageDescriptor => {

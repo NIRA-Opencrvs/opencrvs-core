@@ -23,8 +23,7 @@ import { getOfflineData } from '@client/offline/selectors'
 import { IStoreState } from '@client/store'
 import styled, { withTheme } from 'styled-components'
 import { SEARCH_USERS } from '@client/user/queries'
-import { LANG_EN } from '@client/utils/constants'
-import { createNamesMap, getLocalisedName } from '@client/utils/data-formatting'
+import { formatUserName } from '@client/utils/userUtils'
 import { SysAdminContentWrapper } from '@client/views/SysAdmin/SysAdminContentWrapper'
 import { getAddressName, UserStatus } from '@client/views/SysAdmin/Team/utils'
 import { LinkButton } from '@opencrvs/components/lib/buttons'
@@ -526,15 +525,7 @@ function UserListComponent(props: IProps) {
     ]
   )
 
-  const getUserName = (user: User) => {
-    const userName =
-      (user &&
-        user.name &&
-        ((createNamesMap(user.name)[intl.locale] as string) ||
-          (createNamesMap(user.name)[LANG_EN] as string))) ||
-      ''
-    return userName
-  }
+  const getUserName = (user: User) => formatUserName(user?.name, intl.locale)
 
   const StatusMenu = useCallback(
     function StatusMenu({
@@ -586,7 +577,7 @@ function UserListComponent(props: IProps) {
 
       return data.searchUsers.results.map((user, index) => {
         if (user !== null) {
-          const name = getLocalisedName(intl, user.name[0])
+          const name = formatUserName(user.name, intl.locale)
           const role = intl.formatMessage(user.role.label)
           const avatar = user.avatar
 

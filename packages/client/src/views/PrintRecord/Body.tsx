@@ -77,7 +77,7 @@ import { messages as reviewMessages } from '@client/i18n/messages/views/review'
 import { Checkbox, Stack } from '@opencrvs/components/lib'
 import { printRecordMessages } from '@client/i18n/messages/views/printRecord'
 import { EventType, History, RegStatus } from '@client/utils/gateway'
-import { createNamesMap } from '@client/utils/data-formatting'
+import { formatUserName } from '@client/utils/userUtils'
 import { PrintRecordTable as Table } from '@client/views/PrintRecord/Table'
 import { getUserDetails } from '@client/profile/profileSelectors'
 import { getListOfLocations } from '@client/utils/validate'
@@ -1094,9 +1094,10 @@ export function PrintRecordBody(props: PrintRecordTableProps) {
                   )
                 },
                 {
-                  value:
-                    declarationAciton?.user?.name &&
-                    createNamesMap(declarationAciton.user.name)[intl.locale]
+                  value: formatUserName(
+                    declarationAciton?.user?.name,
+                    intl.locale
+                  )
                 }
               ]
             }
