@@ -12,7 +12,7 @@ import React, { useState } from 'react'
 import { useSelector } from 'react-redux'
 import { getUserDetails } from '@client/profile/profileSelectors'
 import { getLanguage } from '@client/i18n/selectors'
-import { getIndividualNameObj } from '@client/utils/userUtils'
+import { formatUserName } from '@client/utils/userUtils'
 import { Avatar } from '@client/components/Avatar'
 import { FixedNavigation } from '@client/components/interface/Navigation'
 import { Button } from '@opencrvs/components/lib/Button'
@@ -28,13 +28,7 @@ export function Hamburger() {
   const toggleMenu = () => {
     setShowMenu((prevState) => !prevState)
   }
-  let name = ''
-  if (userDetails && userDetails.name) {
-    const nameObj = getIndividualNameObj(userDetails.name, language)
-    name = nameObj
-      ? `${String(nameObj.familyName)} ${String(nameObj.firstNames)}`
-      : ''
-  }
+  const name = formatUserName(userDetails?.name, language)
 
   const role =
     (userDetails?.role && intl.formatMessage(userDetails.role.label)) ?? ''

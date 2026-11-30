@@ -21,7 +21,11 @@ import {
   dynamicConstantsMessages,
   userMessages
 } from '@client/i18n/messages'
-import { getIndividualNameObj, UserDetails } from '@client/utils/userUtils'
+import {
+  formatUserName,
+  getIndividualNameObj,
+  UserDetails
+} from '@client/utils/userUtils'
 import { History, RegAction, RegStatus } from '@client/utils/gateway'
 import { messages } from '@client/i18n/messages/views/correction'
 import { messages as certificateMessages } from '@client/i18n/messages/views/certificate'
@@ -715,15 +719,10 @@ export const ActionDetailsModal = ({
   if (isVerifiedAction(actionDetailsData) && actionDetailsData.ipAddress) {
     userName = actionDetailsData.ipAddress
   } else if (!isSystemInitiated(actionDetailsData)) {
-    const nameObj = actionDetailsData?.user?.name
-      ? getIndividualNameObj(
-          actionDetailsData.user.name,
-          window.config.LANGUAGES
-        )
-      : null
-    userName = nameObj
-      ? `${String(nameObj.firstNames)} ${String(nameObj.familyName)}`
-      : ''
+    userName = formatUserName(
+      actionDetailsData?.user?.name,
+      window.config.LANGUAGES
+    )
   } else {
     userName =
       actionDetailsData.system?.name ??

@@ -18,7 +18,7 @@ import { formatLongDate } from '@client/utils/date-formatting'
 import { Avatar, History, RegStatus } from '@client/utils/gateway'
 import type { GQLHumanName } from '@client/utils/gateway-deprecated-do-not-use'
 import { getLocalizedLocationName } from '@client/utils/locationUtils'
-import { getIndividualNameObj } from '@client/utils/userUtils'
+import { formatUserName } from '@client/utils/userUtils'
 import { Link } from '@opencrvs/components'
 import { ColumnContentAlignment } from '@opencrvs/components/lib/common-types'
 import { Divider } from '@opencrvs/components/lib/Divider'
@@ -111,10 +111,7 @@ const GetNameWithAvatar = ({
   avatar: Avatar
   language: string
 }) => {
-  const nameObj = getIndividualNameObj(nameObject, language)
-  const userName = nameObj
-    ? `${String(nameObj.firstNames)} ${String(nameObj.familyName)}`
-    : ''
+  const userName = formatUserName(nameObject, language)
 
   return (
     <NameAvatar>

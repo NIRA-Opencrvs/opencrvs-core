@@ -21,11 +21,7 @@ import { SettingsNavigation } from '@opencrvs/components/lib/icons/SettingsNavig
 import { LeftNavigation } from '@opencrvs/components/lib/SideNavigation/LeftNavigation'
 import { NavigationGroup } from '@opencrvs/components/lib/SideNavigation/NavigationGroup'
 import { NavigationItem } from '@opencrvs/components/lib/SideNavigation/NavigationItem'
-import {
-  ActionDocument,
-  joinValues,
-  WorkqueueConfig
-} from '@opencrvs/commons/client'
+import { ActionDocument, WorkqueueConfig } from '@opencrvs/commons/client'
 import { buttonMessages } from '@client/i18n/messages'
 import { storage } from '@client/storage'
 import { WORKQUEUE_TABS } from '@client/components/interface/WorkQueueTabs'
@@ -33,10 +29,7 @@ import { useCountryConfigWorkqueueConfigurations } from '@client/v2-events/featu
 import { ROUTES } from '@client/v2-events/routes'
 import { removeToken } from '@client/utils/authUtils'
 import * as routes from '@client/navigation/routes'
-import {
-  getIndividualNameObj,
-  removeUserDetails
-} from '@client/utils/userUtils'
+import { formatUserName, removeUserDetails } from '@client/utils/userUtils'
 import { getOfflineData } from '@client/offline/selectors'
 import { useWorkqueue } from '@client/v2-events/hooks/useWorkqueue'
 import { getScope, getUserDetails } from '@client/profile/profileSelectors'
@@ -125,14 +118,7 @@ export const SidebarComponent = ({
     () => true
   )
 
-  let name = ''
-  if (userDetails?.name) {
-    const nameObj = getIndividualNameObj(userDetails.name, language)
-    if (nameObj) {
-      const { firstNames, familyName } = nameObj
-      name = joinValues([familyName, firstNames], ' ')
-    }
-  }
+  const name = formatUserName(userDetails?.name, language)
 
   const role =
     (userDetails?.role && intl.formatMessage(userDetails.role.label)) ?? ''

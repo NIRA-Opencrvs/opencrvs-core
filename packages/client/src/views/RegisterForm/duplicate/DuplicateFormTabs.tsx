@@ -62,7 +62,7 @@ import { IFieldErrors } from '@client/forms/validation'
 import { ComparisonListView } from '@opencrvs/components/lib/ComparisonListView'
 import { Text } from '@opencrvs/components/lib/Text'
 import { duplicateMessages } from '@client/i18n/messages/views/duplicates'
-import { getName } from '@client/views/RecordAudit/utils'
+import { formatUserName } from '@client/utils/userUtils'
 import { Stack } from '@opencrvs/components/lib/Stack'
 import { constantsMessages } from '@client/i18n/messages/constants'
 import { SupportingDocumentsView } from '@client/views/RegisterForm/duplicate/SupportingDocumentsView'
@@ -697,11 +697,11 @@ export const DuplicateFormTabs = (props: IProps) => {
           (data) =>
             data.action === null && data.regStatus === RegStatus.Registered
         )?.office?.name,
-        registeredBy: getName(
+        registeredBy: formatUserName(
           (eventData.history as History[]).find(
             (data) =>
               data.action === null && data.regStatus === RegStatus.Registered
-          )?.user?.name ?? [],
+          )?.user?.name,
           language
         )
       }
@@ -718,11 +718,11 @@ export const DuplicateFormTabs = (props: IProps) => {
           (data) =>
             data.action === null && data.regStatus === RegStatus.Registered
         )?.office?.name,
-        registeredBy: getName(
+        registeredBy: formatUserName(
           (props.declaration.data.history as unknown as History[]).find(
             (data) =>
               data.action === null && data.regStatus === RegStatus.Registered
-          )?.user?.name ?? [],
+          )?.user?.name,
           language
         )
       }

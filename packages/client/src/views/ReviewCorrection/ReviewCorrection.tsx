@@ -59,7 +59,7 @@ import {
 } from '@opencrvs/client/src/views/CorrectionForm/utils'
 import { getOfflineData } from '@client/offline/selectors'
 import { getLanguage } from '@client/i18n/selectors'
-import { getName } from '@opencrvs/client/src/views/RecordAudit/utils'
+import { formatUserName } from '@client/utils/userUtils'
 import format from '@client/utils/date-formatting'
 import { IOfflineData } from '@client/offline/reducer'
 import { getUserDetails } from '@client/profile/profileSelectors'
@@ -498,7 +498,7 @@ const ReviewSummarySection = ({ declaration }: IPropsReviewSummarySection) => {
 
   const getSubmitter = () => {
     const correction = correctionRequestTask
-    return correction?.user && getName(correction.user.name, 'en')
+    return correction?.user && formatUserName(correction.user.name, 'en')
   }
 
   const getOffice = () => {
