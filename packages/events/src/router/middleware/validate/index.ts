@@ -147,6 +147,44 @@ function validateDeclarationUpdateAction({
   // at this stage, there could be a situation where the toggle (.e.g. dob unknown) is applied but payload would still have both age and dob.
   const mergedDeclaration = deepMerge(previousDeclaration, declarationUpdate)
 
+  if (actionType === ActionType.REQUEST_CORRECTION) {
+    const allDeclarationFields = declarationConfig.pages.flatMap(
+      (page) => page.fields
+    )
+
+    Object.keys(declarationUpdate).forEach((key) => {
+      const newValue = declarationUpdate[key]
+      const previousValue = previousDeclaration[key]
+      const isEmptyValue =
+        newValue === null ||
+        newValue === '' ||
+        (Array.isArray(newValue) && newValue.length === 0)
+
+      if (!isEmptyValue || previousValue == null || previousValue === '') {
+        return
+      }
+
+      const fieldsWithId = allDeclarationFields.filter(
+        (field) => field.id === key
+      )
+
+      if (fieldsWithId.length <= 1) {
+        return
+      }
+
+      const isAnyVariantVisible = fieldsWithId.some((field) =>
+        isFieldVisible(field, mergedDeclaration, context)
+      )
+      const isAnyVariantHidden = fieldsWithId.some(
+        (field) => !isFieldVisible(field, mergedDeclaration, context)
+      )
+
+      if (isAnyVariantVisible && isAnyVariantHidden) {
+        Object.assign(mergedDeclaration, { [key]: previousValue })
+      }
+    })
+  }
+
   // 2. Check for any invalid key that doesn't exist in declaration config
   // getDeclarationFieldById will throw if any field is not in the declaration config
   Object.keys(mergedDeclaration).forEach((key) => {
