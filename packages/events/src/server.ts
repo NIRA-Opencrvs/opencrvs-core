@@ -10,6 +10,7 @@
  */
 
 import { createServer, IncomingMessage } from 'http'
+import { ZodError } from 'zod'
 import { createOpenApiHttpHandler } from 'trpc-to-openapi'
 import { createHTTPHandler } from '@trpc/server/adapters/standalone'
 import '@opencrvs/commons/monitoring'
@@ -31,9 +32,17 @@ const trpcConfig: Parameters<typeof createHTTPHandler>[0] = {
     logger.info(`Request: ${stringifyRequest(req)}`)
     return next()
   },
-  onError: ({ error, req }) => {
+  onError: ({ error, type, path, req }) => {
+    const { cause } = error
+    const issues =
+      cause instanceof ZodError
+        ? ` Issues: ${JSON.stringify(cause.issues.slice(0, 20))}`
+        : ''
+
     logger.warn(
-      `Error for request: ${stringifyRequest(req)}. Error: '${error.message}'`
+      `Error for request: ${stringifyRequest(req)}. Procedure: '${type} ${
+        path ?? 'unknown'
+      }'. Error: '${error.message}'.${issues}`
     )
   },
   createContext
