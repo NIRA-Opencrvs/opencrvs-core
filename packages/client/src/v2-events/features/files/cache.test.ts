@@ -13,7 +13,106 @@ import {
   generateActionDocument,
   tennisClubMembershipEvent
 } from '@opencrvs/commons/client'
+import { CACHE_NAME, hasFreshCachedDocument } from '@client/v2-events/cache'
+import {
+  DOCUMENT_CACHE_TIMESTAMP_HEADER,
+  DOCUMENT_CACHE_TTL_MS,
+  isDocumentCacheEntryFresh
+} from '@client/v2-events/documentCache'
 import { getFilepathsFromActionDocument } from './cache'
+
+describe('isDocumentCacheEntryFresh', () => {
+  const now = 1_000_000
+
+  it('accepts cached documents younger than five minutes', () => {
+    const response = new Response(null, {
+      headers: {
+        [DOCUMENT_CACHE_TIMESTAMP_HEADER]: String(
+          now - DOCUMENT_CACHE_TTL_MS + 1
+        )
+      }
+    })
+
+    expect(isDocumentCacheEntryFresh(response, now)).toBe(true)
+  })
+
+  it('expires documents at five minutes and entries without a cache time', () => {
+    const expiredResponse = new Response(null, {
+      headers: {
+        [DOCUMENT_CACHE_TIMESTAMP_HEADER]: String(now - DOCUMENT_CACHE_TTL_MS)
+      }
+    })
+    const legacyResponse = new Response(null)
+
+    expect(isDocumentCacheEntryFresh(expiredResponse, now)).toBe(false)
+    expect(isDocumentCacheEntryFresh(legacyResponse, now)).toBe(false)
+  })
+})
+
+describe('hasFreshCachedDocument', () => {
+  const url = 'http://localhost:3535/ocrvs/document.jpg'
+  const cache = {
+    keys: vi.fn(),
+    match: vi.fn(),
+    delete: vi.fn()
+  }
+  const cacheStorage = {
+    keys: vi.fn(),
+    open: vi.fn()
+  }
+  let originalCaches: PropertyDescriptor | undefined
+
+  beforeEach(() => {
+    originalCaches = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+    cache.keys.mockResolvedValue([])
+    cache.match.mockReset()
+    cache.delete.mockReset()
+    cacheStorage.keys.mockResolvedValue([CACHE_NAME])
+    cacheStorage.open.mockResolvedValue(cache)
+
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: cacheStorage
+    })
+  })
+
+  afterEach(() => {
+    if (originalCaches) {
+      Object.defineProperty(globalThis, 'caches', originalCaches)
+    } else {
+      delete (globalThis as { caches?: CacheStorage }).caches
+    }
+  })
+
+  it('reuses a document still within its five-minute cache lifetime', async () => {
+    cache.match.mockResolvedValue(
+      new Response(null, {
+        headers: {
+          [DOCUMENT_CACHE_TIMESTAMP_HEADER]: String(Date.now())
+        }
+      })
+    )
+
+    await expect(hasFreshCachedDocument(url)).resolves.toBe(true)
+    expect(cache.delete).not.toHaveBeenCalled()
+  })
+
+  it('deletes an expired document before it can be reused', async () => {
+    cache.match.mockResolvedValue(
+      new Response(null, {
+        headers: {
+          [DOCUMENT_CACHE_TIMESTAMP_HEADER]: String(
+            Date.now() - DOCUMENT_CACHE_TTL_MS
+          )
+        }
+      })
+    )
+    cache.delete.mockResolvedValue(true)
+
+    await expect(hasFreshCachedDocument(url)).resolves.toBe(false)
+    expect(cache.delete).toHaveBeenCalledWith(url)
+  })
+})
 
 describe('getFilepathsFromActionDocument', () => {
   test('extracts document and signature filepaths', () => {

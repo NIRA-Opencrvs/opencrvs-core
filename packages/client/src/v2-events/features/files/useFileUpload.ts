@@ -27,6 +27,7 @@ import {
 import {
   cacheFile,
   getFullDocumentPath,
+  hasFreshCachedDocument,
   getUnsignedFileUrl,
   removeCached
 } from '@client/v2-events/cache'
@@ -110,7 +111,9 @@ async function deleteFile({ filename }: { filename: string }): Promise<void> {
 export const UPLOAD_MUTATION_KEY = 'uploadFile'
 const DELETE_MUTATION_KEY = 'deleteFile'
 
-async function getPresignedUrl(filePath: FullDocumentPath) {
+async function getPresignedUrl(
+  filePath: FullDocumentPath
+): Promise<{ presignedURL: string }> {
   const url = joinUrlPaths('/api/presigned-url', filePath)
 
   const response = await fetch(url, {
@@ -120,19 +123,51 @@ async function getPresignedUrl(filePath: FullDocumentPath) {
     }
   })
 
-  const res = await response.json()
-  return res
+  if (!response.ok) {
+    throw new Error(
+      `Failed to get presigned URL: ${response.status} ${response.statusText}`
+    )
+  }
+
+  const result = (await response.json()) as { presignedURL?: string }
+  if (!result.presignedURL) {
+    throw new Error('Document service returned no presigned URL')
+  }
+
+  return { presignedURL: result.presignedURL }
+}
+
+const pendingDocumentPrefetches = new Map<string, Promise<void>>()
+
+async function fetchAndCacheFile(path: FullDocumentPath, url: string) {
+  if (await hasFreshCachedDocument(url)) {
+    return
+  }
+
+  const { presignedURL } = await getPresignedUrl(path)
+  const file = await fetchFileFromUrl(presignedURL, path)
+
+  if (file) {
+    await cacheFile({ url, file })
+  }
 }
 
 export async function precacheFile(path: FullDocumentPath) {
-  const presignedUrl = (await getPresignedUrl(path)).presignedURL
+  const url = getUnsignedFileUrl(path)
+  const pending = pendingDocumentPrefetches.get(url)
 
-  const file = await fetchFileFromUrl(presignedUrl, path)
+  if (pending) {
+    await pending
+    return
+  }
 
-  if (file) {
-    const url = getUnsignedFileUrl(path)
+  const prefetch = fetchAndCacheFile(path, url)
+  pendingDocumentPrefetches.set(url, prefetch)
 
-    await cacheFile({ url, file })
+  try {
+    await prefetch
+  } finally {
+    pendingDocumentPrefetches.delete(url)
   }
 }
 

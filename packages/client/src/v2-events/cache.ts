@@ -12,11 +12,63 @@
 import {
   FullDocumentPath,
   FullDocumentUrl,
+  MINIO_REGEX,
   joinValues
 } from '@opencrvs/commons/client'
+import {
+  DOCUMENT_CACHE_TIMESTAMP_HEADER,
+  DOCUMENT_CACHE_TTL_MS,
+  isDocumentCacheEntryFresh
+} from './documentCache'
 
 /* Must match the one defined src-sw.ts */
 export const CACHE_NAME = 'workbox-runtime'
+const DOCUMENT_CACHE_CLEANUP_INTERVAL_MS = 60 * 1000
+let lastDocumentCacheCleanupAt = 0
+
+export async function hasFreshCachedDocument(url: string) {
+  const cacheKeys = await caches.keys()
+  const cacheKey = cacheKeys.find((key) => key.startsWith(CACHE_NAME))
+
+  if (!cacheKey) {
+    return false
+  }
+
+  const cache = await caches.open(cacheKey)
+  const now = Date.now()
+
+  if (now - lastDocumentCacheCleanupAt >= DOCUMENT_CACHE_CLEANUP_INTERVAL_MS) {
+    lastDocumentCacheCleanupAt = now
+    const requests = await cache.keys()
+
+    await Promise.all(
+      requests
+        .filter((request) => MINIO_REGEX.test(request.url))
+        .map(async (request) => {
+          const cachedResponse = await cache.match(request)
+          if (
+            cachedResponse &&
+            !isDocumentCacheEntryFresh(cachedResponse, now)
+          ) {
+            await cache.delete(request)
+          }
+        })
+    )
+  }
+
+  const response = await cache.match(url)
+
+  if (!response) {
+    return false
+  }
+
+  if (!isDocumentCacheEntryFresh(response, now)) {
+    await cache.delete(url)
+    return false
+  }
+
+  return true
+}
 
 export function getFullDocumentPath(filename: string): FullDocumentPath {
   if (filename.startsWith('/' + window.config.MINIO_BUCKET)) {
@@ -47,21 +99,39 @@ export async function cacheFile({ url, file }: { url: string; file: File }) {
   const cacheKeys = await caches.keys()
 
   const cacheKey = cacheKeys.find((key) => key.startsWith(CACHE_NAME))
+  const cache = await caches.open(cacheKey ?? CACHE_NAME)
+  const isDocument = MINIO_REGEX.test(url)
+  const cachedAt = Date.now()
+  const headers = new Headers({ 'Content-Type': file.type })
 
-  if (!cacheKey) {
-    // eslint-disable-next-line no-console
-    console.error(
-      `Cache ${CACHE_NAME} not found. Is service worker running properly?`
-    )
-    return
+  if (isDocument) {
+    headers.set(DOCUMENT_CACHE_TIMESTAMP_HEADER, cachedAt.toString())
   }
 
-  const cache = await caches.open(cacheKey)
-
-  return cache.put(
+  await cache.put(
     url,
-    new Response(temporaryBlob, { headers: { 'Content-Type': file.type } })
+    new Response(temporaryBlob, {
+      headers
+    })
   )
+
+  if (isDocument) {
+    window.setTimeout(() => {
+      void (async () => {
+        const cachedResponse = await cache.match(url)
+
+        if (
+          cachedResponse?.headers.get(DOCUMENT_CACHE_TIMESTAMP_HEADER) ===
+          cachedAt.toString()
+        ) {
+          await cache.delete(url)
+        }
+      })().catch((error) => {
+        // eslint-disable-next-line no-console
+        console.error('Failed to expire cached document', error)
+      })
+    }, DOCUMENT_CACHE_TTL_MS)
+  }
 }
 
 /**

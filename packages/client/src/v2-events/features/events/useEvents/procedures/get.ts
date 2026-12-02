@@ -28,10 +28,23 @@ import { buttonMessages } from '@client/i18n/messages'
 import { updateLocalEventIndex } from '../api'
 import { setQueryDefaults } from './utils'
 
+function prefetchEventFilesAndUsers(eventDocument: EventDocument) {
+  void Promise.all([
+    cacheFiles(eventDocument),
+    cacheUsersFromEventDocument(eventDocument)
+  ]).catch((error) => {
+    // eslint-disable-next-line no-console
+    console.error(
+      'Failed to prepare event files and users for offline use',
+      error
+    )
+  })
+}
+
 /*
  * This logic overrides the default behaviour of "api.event.get"
  * by making it so all "FILE" or "FILE_WITH_OPTIONS" type data points
- * are parsed from the received event document and prefetched as part of fetching the record
+ * are parsed from the received event document and prefetched after fetching the record
  *
  * Additionally, all users referenced in the event document are prefetched.
  *
@@ -61,10 +74,7 @@ setQueryDefaults(trpcOptionsProxy.event.get, {
 
     const eventDocument = EventDocument.parse(response)
 
-    await Promise.all([
-      cacheFiles(eventDocument),
-      cacheUsersFromEventDocument(eventDocument)
-    ])
+    prefetchEventFilesAndUsers(eventDocument)
 
     updateLocalEventIndex(eventDocument.id, eventDocument)
 
@@ -82,10 +92,7 @@ function viewEvent(id: string) {
     queryKey: [['view-event', id]],
     queryFn: async () => {
       const eventDocument = await trpcClient.event.get.query(id)
-      await Promise.all([
-        cacheFiles(eventDocument),
-        cacheUsersFromEventDocument(eventDocument)
-      ])
+      prefetchEventFilesAndUsers(eventDocument)
       return eventDocument
     },
     meta: {

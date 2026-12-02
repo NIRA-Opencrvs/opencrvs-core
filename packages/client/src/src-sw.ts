@@ -18,6 +18,11 @@ import { registerRoute, NavigationRoute } from 'workbox-routing'
 import { NetworkFirst, CacheFirst } from 'workbox-strategies'
 import { clientsClaim } from 'workbox-core'
 import { MINIO_REGEX } from '@opencrvs/commons/client'
+import {
+  DOCUMENT_CACHE_TIMESTAMP_HEADER,
+  DOCUMENT_CACHE_TTL_MS,
+  isDocumentCacheEntryFresh
+} from './v2-events/documentCache'
 
 self.__WB_DISABLE_DEV_LOGS = true
 
@@ -70,8 +75,75 @@ registerRoute(/http(.+)config$/, new NetworkFirst())
 // This caches certificates fetched from the countryconfig microservice
 registerRoute(/api\/countryconfig\/certificates/, new NetworkFirst())
 
-// This caches the minio urls
-registerRoute(MINIO_REGEX, new CacheFirst())
+// This caches MinIO files for five minutes.
+registerRoute(
+  MINIO_REGEX,
+  new CacheFirst({
+    plugins: [
+      {
+        cachedResponseWillBeUsed: async ({
+          cache,
+          request,
+          cachedResponse
+        }) => {
+          if (!cachedResponse) {
+            return null
+          }
+
+          if (!isDocumentCacheEntryFresh(cachedResponse)) {
+            await cache?.delete(request)
+            return null
+          }
+
+          return cachedResponse
+        },
+        cacheWillUpdate: async ({ response }) => {
+          if (!response.ok) {
+            return null
+          }
+
+          const headers = new Headers(response.headers)
+          headers.set(DOCUMENT_CACHE_TIMESTAMP_HEADER, Date.now().toString())
+
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers
+          })
+        },
+        cacheDidUpdate: async ({ cacheName, request, newResponse }) => {
+          const cachedAt = newResponse.headers.get(
+            DOCUMENT_CACHE_TIMESTAMP_HEADER
+          )
+
+          if (!cachedAt) {
+            return
+          }
+
+          setTimeout(() => {
+            void caches
+              .open(cacheName)
+              .then(async (cache) => {
+                const cachedResponse = await cache.match(request)
+
+                if (
+                  cachedResponse?.headers.get(
+                    DOCUMENT_CACHE_TIMESTAMP_HEADER
+                  ) === cachedAt
+                ) {
+                  await cache.delete(request)
+                }
+              })
+              .catch((error) => {
+                // eslint-disable-next-line no-console
+                console.error('Failed to expire cached MinIO response', error)
+              })
+          }, DOCUMENT_CACHE_TTL_MS)
+        }
+      }
+    ]
+  })
+)
 
 /*
  *   Alternate for navigateFallback & navigateFallbackBlacklist
