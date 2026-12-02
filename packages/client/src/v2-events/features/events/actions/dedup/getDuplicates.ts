@@ -10,23 +10,40 @@
  */
 
 import { TRPCClientError } from '@trpc/client'
-import { trpcClient } from '@client/v2-events/trpc'
+import { EventDocument } from '@opencrvs/commons/client'
+import { queryClient, trpcOptionsProxy } from '@client/v2-events/trpc'
 import { cacheFiles } from '@client/v2-events/features/files/cache'
 import { cacheUsersFromEventDocument } from '@client/v2-events/features/users/cache'
 import { setEventData } from '../../useEvents/api'
 
-export async function prefetchPotentialDuplicates(eventId: string) {
-  try {
-    const potentialDuplicates = await trpcClient.event.getDuplicates.query({
-      eventId
-    })
-    for (const eventDocument of potentialDuplicates) {
-      await Promise.all([
+export function cachePotentialDuplicates(eventDocuments: EventDocument[]) {
+  eventDocuments.forEach((eventDocument) =>
+    setEventData(eventDocument.id, eventDocument)
+  )
+
+  void Promise.all(
+    eventDocuments.map(async (eventDocument) =>
+      Promise.all([
         cacheFiles(eventDocument),
         cacheUsersFromEventDocument(eventDocument)
       ])
-      setEventData(eventDocument.id, eventDocument)
-    }
+    )
+  ).catch((error) => {
+    // eslint-disable-next-line no-console
+    console.error(
+      'Failed to prepare potential duplicates for offline use',
+      error
+    )
+  })
+}
+
+export async function prefetchPotentialDuplicates(eventId: string) {
+  try {
+    const potentialDuplicates = await queryClient.fetchQuery({
+      ...trpcOptionsProxy.event.getDuplicates.queryOptions({ eventId }),
+      staleTime: Infinity
+    })
+    cachePotentialDuplicates(potentialDuplicates)
   } catch (error) {
     if (error instanceof TRPCClientError && error.data?.httpStatus === 403) {
       // Do nothing, the user is not authorized to see duplicates

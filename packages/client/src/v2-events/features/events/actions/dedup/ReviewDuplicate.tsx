@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useTypedParams } from 'react-router-typesafe-routes/dom'
 import { noop } from 'lodash'
 import { useIntl } from 'react-intl'
@@ -27,6 +28,7 @@ import { FormTabs, Frame, Icon, IFormTabs, Spinner } from '@opencrvs/components'
 import { Duplicate } from '@opencrvs/components/lib/icons'
 import { useEventConfiguration } from '@client/v2-events/features/events/useEventConfiguration'
 import { useEvents } from '@client/v2-events/features/events/useEvents/useEvents'
+import { trpcOptionsProxy } from '@client/v2-events/trpc'
 import { ROUTES } from '@client/v2-events/routes'
 import { Review as ReviewComponent } from '@client/v2-events/features/events/components/Review'
 import { useIntlFormatMessageWithFlattenedParams } from '@client/v2-events/messages/utils'
@@ -34,6 +36,7 @@ import { withSuspense } from '@client/v2-events/components/withSuspense'
 import { FormHeader } from '@client/v2-events/layouts/form/FormHeader'
 import { findLocalEventDocument } from '../../useEvents/api'
 import { useValidatorContext } from '../../../../hooks/useValidatorContext'
+import { cachePotentialDuplicates } from './getDuplicates'
 import { DuplicateForm } from './DuplicateForm'
 import { DuplicateComparison } from './DuplicateComparison'
 
@@ -132,7 +135,18 @@ function ReviewDuplicate() {
   const navigate = useNavigate()
   const events = useEvents()
   const event = events.getEvent.findFromCache(eventId).data
+  const duplicateEventsQuery = useQuery({
+    ...trpcOptionsProxy.event.getDuplicates.queryOptions({ eventId }),
+    enabled: Boolean(event),
+    staleTime: Infinity
+  })
   const validatorContext = useValidatorContext(event)
+
+  useEffect(() => {
+    if (duplicateEventsQuery.data) {
+      cachePotentialDuplicates(duplicateEventsQuery.data)
+    }
+  }, [duplicateEventsQuery.data])
 
   useEffect(() => {
     if (!event) {
@@ -156,10 +170,33 @@ function ReviewDuplicate() {
 
   const eventState = getCurrentEventState(event, configuration)
 
+  const duplicateDocuments = duplicateEventsQuery.data ?? []
+  const missingDuplicate = eventState.potentialDuplicates.find(
+    ({ id }) =>
+      !findLocalEventDocument(id) &&
+      !duplicateDocuments.some((document) => document.id === id)
+  )
+
+  if (missingDuplicate) {
+    if (duplicateEventsQuery.isError) {
+      throw duplicateEventsQuery.error
+    }
+
+    if (duplicateEventsQuery.isPending) {
+      return <Spinner id="event-form-spinner" />
+    }
+
+    throw new Error(
+      `Duplicate event with id ${missingDuplicate.id} and trackingId ${missingDuplicate.trackingId} was not returned by the duplicates query.`
+    )
+  }
+
   const potentialDuplicates = eventState.potentialDuplicates.reduce<
     Record<string, { eventState: EventIndex; event: EventDocument }>
   >((acc, { id, trackingId }) => {
-    const localEvent = findLocalEventDocument(id)
+    const localEvent =
+      duplicateDocuments.find((document) => document.id === id) ??
+      findLocalEventDocument(id)
     if (!localEvent) {
       throw new Error(
         `Event with id ${id} and trackingId ${trackingId} not found in cache.`
