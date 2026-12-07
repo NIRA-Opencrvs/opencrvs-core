@@ -145,10 +145,11 @@ export function DownloadButton({
   const isAssignedToSomeoneElse =
     assignmentStatus === AssignmentStatus.ASSIGNED_TO_OTHERS
 
-  const download = () =>
+  const download = async () =>
     actions.assignment.assign.mutate({
       eventId: event.id,
-      assignedTo: authentication.sub
+      assignedTo: authentication.sub,
+      refetchEvent: eventDocument.refetch
     })
 
   const handleDownload = async () => {
