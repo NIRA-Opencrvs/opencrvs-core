@@ -229,10 +229,41 @@ export async function defaultRequestHandler(
   })
 
   const requestedAction = getPendingAction(eventWithRequestedAction.actions)
-  const eventActionToken = await getActionConfirmationToken(
-    { eventId: input.eventId, actionId: requestedAction.id },
-    token
-  )
+
+  const rejectFailedPrintRequest = async () => {
+    if (input.type !== ActionType.PRINT_CERTIFICATE) {
+      return
+    }
+
+    try {
+      await addAsyncRejectAction(
+        {
+          transactionId: input.transactionId,
+          originalActionId: requestedAction.id,
+          type: ActionType.PRINT_CERTIFICATE,
+          keepAssignment: true
+        },
+        { event: eventWithRequestedAction, user, configuration }
+      )
+    } catch (error) {
+      logger.error(
+        error,
+        `Could not reject action ${requestedAction.id} after its confirmation failed`
+      )
+    }
+  }
+
+  let eventActionToken: string
+  try {
+    eventActionToken = await getActionConfirmationToken(
+      { eventId: input.eventId, actionId: requestedAction.id },
+      token
+    )
+  } catch (error) {
+    await rejectFailedPrintRequest()
+    throw error
+  }
+
   const { responseStatus, responseBody } = await requestActionConfirmation(
     input.type,
     input.transactionId,
@@ -240,14 +271,14 @@ export async function defaultRequestHandler(
     setBearerForToken(eventActionToken)
   )
 
-  // If we get an unexpected failure response, we just return HTTP 500 without saving
+  // The requested action is already saved; only a print is rejected here (see above)
   if (responseStatus === ActionConfirmationResponse.UnexpectedFailure) {
+    await rejectFailedPrintRequest()
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message: 'Unexpected failure from country config action confirmation API'
     })
   }
-  
 
   // For Async flow, we just return the event with the requested action and ensure it is indexed
   if (responseStatus === ActionConfirmationResponse.RequiresProcessing) {
@@ -273,6 +304,7 @@ export async function defaultRequestHandler(
 
   if (!maybeParsed.success) {
     logger.error(maybeParsed.error)
+    await rejectFailedPrintRequest()
     throw new TRPCError({
       code: 'INTERNAL_SERVER_ERROR',
       message:
