@@ -28,6 +28,7 @@ import {
   createTestToken,
   setupTestCase
 } from '@events/tests/utils'
+import { streamEventDocuments } from '@events/storage/postgres/events/events'
 import {
   getEventAliasName,
   getEventIndexName,
@@ -36,6 +37,18 @@ import {
 import { mswServer } from '@events/tests/msw'
 import { env } from '@events/environment'
 import { runReindex } from '@events/service/reindex'
+
+vi.mock('@events/storage/postgres/events/events', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@events/storage/postgres/events/events')
+    >()
+
+  return {
+    ...actual,
+    streamEventDocuments: vi.fn(actual.streamEventDocuments)
+  }
+})
 
 // Mock reindex endpoint so there are no side effects
 vi.mock('@events/service/reindex', async (importOriginal) => {
@@ -409,6 +422,25 @@ test('runReindex records failed status when country config returns 500', async (
   expect(history).toHaveLength(1)
   expect(history[0].status).toBe('failed')
   expect(history[0].error_message).toBeTruthy()
+  expect(history[0].completed_at).not.toBeNull()
+})
+
+test('runReindex records failed status when the Postgres event stream errors', async () => {
+  const streamError = new Error('canceling statement due to statement timeout')
+  vi.mocked(streamEventDocuments).mockImplementationOnce(async function* () {
+    await Promise.reject(streamError)
+  })
+
+  await expect(runReindex(reindexToken)).rejects.toThrow(streamError.message)
+
+  const client = createSystemTestClient('reindex-system', [
+    SCOPES.RECORD_REINDEX
+  ])
+  const history = await client.event.reindex.status()
+
+  expect(history).toHaveLength(1)
+  expect(history[0].status).toBe('failed')
+  expect(history[0].error_message).toBe(streamError.message)
   expect(history[0].completed_at).not.toBeNull()
 })
 

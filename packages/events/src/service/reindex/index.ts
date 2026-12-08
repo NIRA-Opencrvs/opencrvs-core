@@ -9,6 +9,7 @@
  * Copyright (C) The OpenCRVS Authors located at https://github.com/opencrvs/opencrvs-core/blob/master/AUTHORS.
  */
 import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import fetch from 'node-fetch'
 import { getUUID, logger, TokenWithBearer } from '@opencrvs/commons'
 import { EventDocument } from '@opencrvs/commons/events'
@@ -185,12 +186,7 @@ export async function runReindex(token: TokenWithBearer) {
   )
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      objStream
-        .pipe(searchIndexingStream)
-        .on('finish', resolve)
-        .on('error', reject)
-    })
+    await pipeline(objStream, searchIndexingStream)
   } catch (err) {
     logger.error('Reindex failed, cleaning up temporary indexes', err)
     const errorMessage = err instanceof Error ? err.message : String(err)

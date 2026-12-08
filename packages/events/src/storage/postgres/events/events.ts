@@ -20,7 +20,7 @@ import {
   logger,
   UUID
 } from '@opencrvs/commons'
-import { getClient } from '@events/storage/postgres/events'
+import { createReindexClient, getClient } from '@events/storage/postgres/events'
 import { dropNulls } from '../drop-nulls'
 // import { buildAction } from '../../../service/events/events'
 import { TrpcUserContext } from '../../../context'
@@ -145,19 +145,24 @@ async function* processBatch(batch: UUID[]) {
  * for example, reindexing to ElasticSearch.
  */
 export async function* streamEventDocuments() {
-  const db = getClient()
-  const eventsStream = db.selectFrom('events').select('id').stream()
-  let batch: UUID[] = []
+  const db = createReindexClient()
 
-  for await (const row of eventsStream) {
-    batch.push(row.id)
-    if (batch.length === STREAM_BATCH_SIZE) {
-      yield* processBatch(batch)
-      batch = []
+  try {
+    const eventsStream = db.selectFrom('events').select('id').stream()
+    let batch: UUID[] = []
+
+    for await (const row of eventsStream) {
+      batch.push(row.id)
+      if (batch.length === STREAM_BATCH_SIZE) {
+        yield* processBatch(batch)
+        batch = []
+      }
     }
-  }
-  if (batch.length) {
-    yield* processBatch(batch)
+    if (batch.length) {
+      yield* processBatch(batch)
+    }
+  } finally {
+    await db.destroy()
   }
 }
 

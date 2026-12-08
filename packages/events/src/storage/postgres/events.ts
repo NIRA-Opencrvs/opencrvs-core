@@ -27,16 +27,40 @@ types.setTypeParser(types.builtins.TIMESTAMPTZ, (str) =>
 
 let db: Kysely<Schema> | undefined
 let pool: Pool | undefined
+let poolConnectionString: string | undefined
+
+function createEventsPool(
+  connectionString: string,
+  statementTimeout: number,
+  max = 10
+) {
+  return new Pool({
+    connectionString,
+    max,
+    connectionTimeoutMillis: 5000,
+    idleTimeoutMillis: 30000,
+    statement_timeout: statementTimeout
+  })
+}
+
+function createKyselyClient(pgPool: Pool) {
+  const dialect = new PostgresDialect({
+    pool: pgPool,
+    cursor: Cursor
+  })
+
+  return new Kysely<Schema>({
+    dialect,
+    // We considered adding 'maintainNestedObjectKeys: true' option to CamelCasePlugin,
+    // but it causes issues when creating SQL queries which use e.g. json_agg() or to_jsonb() to aggregate results.
+    plugins: [new CamelCasePlugin()]
+  })
+}
 
 export const getPool = (connectionString = env.EVENTS_POSTGRES_URL) => {
   if (!pool) {
-    pool = new Pool({
-      connectionString,
-      max: 10,
-      connectionTimeoutMillis: 5000,
-      idleTimeoutMillis: 30000,
-      statement_timeout: 30000
-    })
+    pool = createEventsPool(connectionString, 30000)
+    poolConnectionString = connectionString
   }
 
   return pool
@@ -44,25 +68,27 @@ export const getPool = (connectionString = env.EVENTS_POSTGRES_URL) => {
 
 export function getClient() {
   if (!db) {
-    const dialect = new PostgresDialect({
-      pool: getPool(),
-      cursor: Cursor
-    })
-
-    db = new Kysely<Schema>({
-      dialect,
-      // We considered adding 'maintainNestedObjectKeys: true' option to CamelCasePlugin,
-      // but it causes issues when creating SQL queries which use e.g. json_agg() or to_jsonb() to aggregate results.
-      plugins: [new CamelCasePlugin()]
-    })
+    db = createKyselyClient(getPool())
   }
 
   return db.withSchema('app')
 }
 
+export function createReindexClient() {
+  // The cursor spans the full scan; keep the 30-second timeout for normal queries only.
+  const reindexPool = createEventsPool(
+    poolConnectionString ?? env.EVENTS_POSTGRES_URL,
+    0,
+    1
+  )
+
+  return createKyselyClient(reindexPool).withSchema('app')
+}
+
 export function resetServer() {
   db = undefined
   pool = undefined
+  poolConnectionString = undefined
 }
 
 export async function ensureConnection() {
