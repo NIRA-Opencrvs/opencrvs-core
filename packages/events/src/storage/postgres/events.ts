@@ -29,6 +29,8 @@ let db: Kysely<Schema> | undefined
 let pool: Pool | undefined
 let poolConnectionString: string | undefined
 
+const REINDEX_STATEMENT_TIMEOUT_MS = 3 * 60 * 60 * 1000
+
 function createEventsPool(
   connectionString: string,
   statementTimeout: number,
@@ -75,10 +77,10 @@ export function getClient() {
 }
 
 export function createReindexClient() {
-  // The cursor spans the full scan; keep the 30-second timeout for normal queries only.
+  // A non-zero value is required to override role-level timeouts in node-postgres.
   const reindexPool = createEventsPool(
     poolConnectionString ?? env.EVENTS_POSTGRES_URL,
-    0,
+    REINDEX_STATEMENT_TIMEOUT_MS,
     1
   )
 

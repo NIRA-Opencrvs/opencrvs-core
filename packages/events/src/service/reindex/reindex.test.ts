@@ -10,6 +10,7 @@
  */
 
 import { TRPCError } from '@trpc/server'
+import { sql } from 'kysely'
 import { http, HttpResponse, HttpResponseInit } from 'msw'
 import {
   ActionStatus,
@@ -23,6 +24,7 @@ import {
   TokenUserType
 } from '@opencrvs/commons'
 import { tennisClubMembershipEvent } from '@opencrvs/commons/fixtures'
+import { createReindexClient } from '@events/storage/postgres/events'
 import {
   createSystemTestClient,
   createTestToken,
@@ -92,6 +94,20 @@ const reindexToken = createTestToken({
   scopes: [SCOPES.RECORD_REINDEX],
   role: 'TEST_SYSTEM_ROLE',
   userType: TokenUserType.enum.system
+})
+
+test('reindex PostgreSQL client overrides role-level statement timeout', async () => {
+  const db = createReindexClient()
+
+  try {
+    const result = await sql<{
+      statementTimeout: string
+    }>`SHOW statement_timeout`.execute(db)
+
+    expect(result.rows[0]?.statementTimeout).toBe('3h')
+  } finally {
+    await db.destroy()
+  }
 })
 
 let event: EventDocument
