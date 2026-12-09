@@ -13,6 +13,7 @@ import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely'
 import { Pool, types } from 'pg'
 import { Settings, DateTime } from 'luxon'
 import Cursor from 'pg-cursor'
+import { logger } from '@opencrvs/commons'
 import { env } from '@events/environment'
 import Schema from './events/schema/Database'
 
@@ -27,42 +28,34 @@ types.setTypeParser(types.builtins.TIMESTAMPTZ, (str) =>
 
 let db: Kysely<Schema> | undefined
 let pool: Pool | undefined
-let poolConnectionString: string | undefined
 
-const REINDEX_STATEMENT_TIMEOUT_MS = 3 * 60 * 60 * 1000
-
-function createEventsPool(
-  connectionString: string,
-  statementTimeout: number,
-  max = 10
-) {
-  return new Pool({
+function createEventsPool(connectionString: string) {
+  const pgPool = new Pool({
     connectionString,
-    max,
+    max: 10,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
-    statement_timeout: statementTimeout
-  })
-}
-
-function createKyselyClient(pgPool: Pool) {
-  const dialect = new PostgresDialect({
-    pool: pgPool,
-    cursor: Cursor
+    statement_timeout: 30000
   })
 
-  return new Kysely<Schema>({
-    dialect,
-    // We considered adding 'maintainNestedObjectKeys: true' option to CamelCasePlugin,
-    // but it causes issues when creating SQL queries which use e.g. json_agg() or to_jsonb() to aggregate results.
-    plugins: [new CamelCasePlugin()]
+  // node-postgres emits 'error' on the pool when an idle client's connection is
+  // dropped (e.g. ECONNRESET, Postgres restart). Without a listener Node treats it
+  // as an uncaught exception and the whole Events process exits. The broken client
+  // is already removed from the pool, so logging is enough here.
+  pgPool.on('error', (err) => {
+    logger.error({
+      message: 'Idle PostgreSQL client error',
+      error: err.message,
+      stack: err.stack
+    })
   })
+
+  return pgPool
 }
 
 export const getPool = (connectionString = env.EVENTS_POSTGRES_URL) => {
   if (!pool) {
-    pool = createEventsPool(connectionString, 30000)
-    poolConnectionString = connectionString
+    pool = createEventsPool(connectionString)
   }
 
   return pool
@@ -70,27 +63,25 @@ export const getPool = (connectionString = env.EVENTS_POSTGRES_URL) => {
 
 export function getClient() {
   if (!db) {
-    db = createKyselyClient(getPool())
+    const dialect = new PostgresDialect({
+      pool: getPool(),
+      cursor: Cursor
+    })
+
+    db = new Kysely<Schema>({
+      dialect,
+      // We considered adding 'maintainNestedObjectKeys: true' option to CamelCasePlugin,
+      // but it causes issues when creating SQL queries which use e.g. json_agg() or to_jsonb() to aggregate results.
+      plugins: [new CamelCasePlugin()]
+    })
   }
 
   return db.withSchema('app')
 }
 
-export function createReindexClient() {
-  // A non-zero value is required to override role-level timeouts in node-postgres.
-  const reindexPool = createEventsPool(
-    poolConnectionString ?? env.EVENTS_POSTGRES_URL,
-    REINDEX_STATEMENT_TIMEOUT_MS,
-    1
-  )
-
-  return createKyselyClient(reindexPool).withSchema('app')
-}
-
 export function resetServer() {
   db = undefined
   pool = undefined
-  poolConnectionString = undefined
 }
 
 export async function ensureConnection() {

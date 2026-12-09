@@ -10,7 +10,6 @@
  */
 
 import { TRPCError } from '@trpc/server'
-import { sql } from 'kysely'
 import { http, HttpResponse, HttpResponseInit } from 'msw'
 import {
   ActionStatus,
@@ -24,13 +23,15 @@ import {
   TokenUserType
 } from '@opencrvs/commons'
 import { tennisClubMembershipEvent } from '@opencrvs/commons/fixtures'
-import { createReindexClient } from '@events/storage/postgres/events'
 import {
   createSystemTestClient,
   createTestToken,
   setupTestCase
 } from '@events/tests/utils'
-import { streamEventDocuments } from '@events/storage/postgres/events/events'
+import {
+  STREAM_BATCH_SIZE,
+  streamEventDocuments
+} from '@events/storage/postgres/events/events'
 import {
   getEventAliasName,
   getEventIndexName,
@@ -96,26 +97,14 @@ const reindexToken = createTestToken({
   userType: TokenUserType.enum.system
 })
 
-test('reindex PostgreSQL client overrides role-level statement timeout', async () => {
-  const db = createReindexClient()
-
-  try {
-    const result = await sql<{
-      statementTimeout: string
-    }>`SHOW statement_timeout`.execute(db)
-
-    expect(result.rows[0]?.statementTimeout).toBe('3h')
-  } finally {
-    await db.destroy()
-  }
-})
-
 let event: EventDocument
+let testCase: Awaited<ReturnType<typeof setupTestCase>>
 
 beforeEach(async () => {
   mswServer.use(singleEventConfigHandler, silentPostHandler)
   spy.mockReset()
-  const { user, eventsDb } = await setupTestCase()
+  testCase = await setupTestCase()
+  const { user, eventsDb } = testCase
 
   event = generateEventDocument({
     configuration: tennisClubMembershipEvent,
@@ -439,6 +428,61 @@ test('runReindex records failed status when country config returns 500', async (
   expect(history[0].status).toBe('failed')
   expect(history[0].error_message).toBeTruthy()
   expect(history[0].completed_at).not.toBeNull()
+})
+
+test('streamEventDocuments pages through every event across multiple batches', async () => {
+  const { user, eventsDb } = testCase
+  const extraEvents = STREAM_BATCH_SIZE * 2 + 5
+
+  for (let i = 0; i < extraEvents; i++) {
+    const doc = generateEventDocument({
+      configuration: tennisClubMembershipEvent,
+      actions: [
+        { type: ActionType.CREATE, user },
+        { type: ActionType.DECLARE, user }
+      ]
+    })
+    const inserted = await eventsDb
+      .insertInto('events')
+      .values({
+        eventType: doc.type,
+        transactionId: getUUID(),
+        trackingId: doc.trackingId,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow()
+
+    await eventsDb
+      .insertInto('eventActions')
+      .values(
+        [ActionType.CREATE, ActionType.DECLARE].map((actionType) => ({
+          id: getUUID(),
+          eventId: inserted.id,
+          actionType,
+          createdBy: user.id,
+          createdAt: doc.createdAt,
+          status: ActionStatus.Accepted,
+          createdByRole: user.role,
+          createdByUserType: 'user' as const,
+          transactionId: getUUID()
+        }))
+      )
+      .execute()
+  }
+
+  const ids: string[] = []
+  const trackingIds: string[] = []
+  for await (const doc of streamEventDocuments()) {
+    ids.push(doc.id)
+    trackingIds.push(doc.trackingId)
+  }
+
+  // All declared events (the extra ones plus the one from beforeEach), no draft, no duplicates
+  expect(ids).toHaveLength(extraEvents + 1)
+  expect(new Set(ids).size).toBe(ids.length)
+  expect(trackingIds).toContain(event.trackingId)
 })
 
 test('runReindex records failed status when the Postgres event stream errors', async () => {

@@ -20,7 +20,7 @@ import {
   logger,
   UUID
 } from '@opencrvs/commons'
-import { createReindexClient, getClient } from '@events/storage/postgres/events'
+import { getClient } from '@events/storage/postgres/events'
 import { dropNulls } from '../drop-nulls'
 // import { buildAction } from '../../../service/events/events'
 import { TrpcUserContext } from '../../../context'
@@ -112,22 +112,45 @@ export async function getEventByIdInTrx(id: UUID, trx: Kysely<Schema>) {
   return toEventDocument(event, actions)
 }
 
+const REINDEX_READ_MAX_ATTEMPTS = 4
+const REINDEX_READ_RETRY_BASE_DELAY_MS = 1000
+
+/**
+ * Runs a read query, retrying transient failures (dropped connections, ECONNRESET,
+ * a Postgres restart) with exponential backoff. Every query is short-lived, so a
+ * retry simply picks up a fresh connection from the pool.
+ */
+async function withReadRetry<T>(
+  description: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      if (attempt >= REINDEX_READ_MAX_ATTEMPTS) {
+        throw err
+      }
+      const delay = REINDEX_READ_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1)
+      logger.warn({
+        message: `${description} failed, retrying in ${delay} ms`,
+        attempt,
+        error: (err as Error).message
+      })
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
 async function* processBatch(batch: UUID[]) {
   const db = getClient()
-  const ids = batch
 
-  let eventDocs: EventDocument[] = []
-  try {
-    eventDocs = await getEventsByIdsInTrx(db, ids)
-  } catch (err) {
-    logger.error({
-      message: 'Failed to fetch event documents',
-      eventIds: ids,
-      error: (err as Error).message,
-      stack: (err as Error).stack
-    })
-    return
-  }
+  // If a batch still can't be read after retrying, fail the whole reindex instead of
+  // skipping it: a "completed" reindex must not silently miss records.
+  const eventDocs = await withReadRetry(
+    `Fetching ${batch.length} event documents`,
+    async () => getEventsByIdsInTrx(db, batch)
+  )
 
   for (const event of eventDocs) {
     // filter out records without any DECLARE action
@@ -143,26 +166,40 @@ async function* processBatch(batch: UUID[]) {
  * Returns a stream of events directly from Postgres.
  * Useful for cases where you want every event to be processed in bulk,
  * for example, reindexing to ElasticSearch.
+ *
+ * Event ids are read in pages ordered by primary key (keyset pagination) rather than
+ * through one long-lived cursor. Each page is a short query that fits within the
+ * normal statement timeout, no connection or snapshot is held for the whole run,
+ * and a dropped connection only costs a retry of the current page.
  */
 export async function* streamEventDocuments() {
-  const db = createReindexClient()
+  const db = getClient()
+  let lastId: UUID | undefined
 
-  try {
-    const eventsStream = db.selectFrom('events').select('id').stream()
-    let batch: UUID[] = []
-
-    for await (const row of eventsStream) {
-      batch.push(row.id)
-      if (batch.length === STREAM_BATCH_SIZE) {
-        yield* processBatch(batch)
-        batch = []
+  for (;;) {
+    const afterId = lastId
+    const rows = await withReadRetry('Fetching event ids page', async () => {
+      let query = db
+        .selectFrom('events')
+        .select('id')
+        .orderBy('id')
+        .limit(STREAM_BATCH_SIZE)
+      if (afterId) {
+        query = query.where('id', '>', afterId)
       }
+      return query.execute()
+    })
+
+    if (rows.length === 0) {
+      return
     }
-    if (batch.length) {
-      yield* processBatch(batch)
+
+    yield* processBatch(rows.map((row) => row.id))
+
+    if (rows.length < STREAM_BATCH_SIZE) {
+      return
     }
-  } finally {
-    await db.destroy()
+    lastId = rows[rows.length - 1].id
   }
 }
 
