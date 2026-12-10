@@ -147,39 +147,30 @@ export function updateLocalEventIndex(id: string, updatedEvent: EventDocument) {
   /**
    * Keeps the cache in sync when an event is updated.
    *
-   * - Iterates through all cached queries e.g. - workqueue queries.
-   * - If cached data exists, replaces the matching event in `results`
-   *   while preserving the original `total`.
-   * - If no cached data exists, seeds the cache with a minimal entry
-   *   containing the updated event.
+   * Replaces the event in every cached query that contains it e.g. - workqueue queries,
+   * while preserving the original `total`.
    *
-   * Ensures components depending on these queries re-render with fresh data.
+   * Queries that do not contain the event are left untouched. Each write to the cache
+   * notifies observers and triggers persisting, which gets slow with many cached queries.
    */
-  getQueriesData(trpcOptionsProxy.event.search).forEach(([queryKey]) => {
-    queryClient.setQueryData<inferOutput<typeof trpcOptionsProxy.event.search>>(
-      queryKey,
-      (oldData) => {
-        // In theory, this handles a cache miss. In practice, it should never run here since
-        // we only update events after the corresponding search query has already been fetched and cached for workqueues.
-        // Included here to satisfy typescript.
-        if (!oldData) {
-          return {
-            results: [updatedEventIndex],
-            total: 1
+  getQueriesData(trpcOptionsProxy.event.search)
+    .filter(([, data]) => data?.results.some((event) => event.id === id))
+    .forEach(([queryKey]) => {
+      queryClient.setQueryData<
+        inferOutput<typeof trpcOptionsProxy.event.search>
+      >(
+        queryKey,
+        (oldData) =>
+          oldData && {
+            ...oldData,
+            results: oldData.results.map((eventIndex) =>
+              eventIndex.id === id
+                ? { ...eventIndex, ...updatedEventIndex }
+                : eventIndex
+            )
           }
-        }
-
-        return {
-          ...oldData,
-          results: oldData.results.map((eventIndex) =>
-            eventIndex.id === id
-              ? { ...eventIndex, ...updatedEventIndex }
-              : eventIndex
-          )
-        }
-      }
-    )
-  })
+      )
+    })
 }
 
 export function findLocalEventDocument(eventId: string) {
