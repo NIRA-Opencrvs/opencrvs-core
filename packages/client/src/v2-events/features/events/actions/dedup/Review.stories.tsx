@@ -10,6 +10,8 @@
  */
 import type { Meta, StoryObj } from '@storybook/react'
 import { userEvent, within, expect } from '@storybook/test'
+import { createTRPCMsw, httpLink } from '@vafanassieff/msw-trpc'
+import superjson from 'superjson'
 import {
   ActionType,
   createPrng,
@@ -25,6 +27,7 @@ import {
   ActionUpdate
 } from '@opencrvs/commons/client'
 import { ROUTES, routesConfig } from '@client/v2-events/routes'
+import { AppRouter } from '@client/v2-events/trpc'
 import { ReviewDuplicateIndex } from './ReviewDuplicate'
 
 const meta: Meta<typeof ReviewDuplicateIndex> = {
@@ -34,6 +37,15 @@ const meta: Meta<typeof ReviewDuplicateIndex> = {
 export default meta
 
 type Story = StoryObj<typeof ReviewDuplicateIndex>
+
+const tRPCMsw = createTRPCMsw<AppRouter>({
+  links: [
+    httpLink({
+      url: '/api/events'
+    })
+  ],
+  transformer: { input: superjson, output: superjson }
+})
 
 const prng = createPrng(123123)
 const duplicates = [
@@ -168,7 +180,12 @@ export const ReviewDuplicate: Story = {
       })
     },
     offline: {
-      events: [mockOriginalEvent, mockDuplicateEvent]
+      events: [mockOriginalEvent]
+    },
+    msw: {
+      handlers: {
+        events: [tRPCMsw.event.getDuplicates.query(() => [mockDuplicateEvent])]
+      }
     }
   }
 }
@@ -182,7 +199,12 @@ export const ReviewComparison: Story = {
       })
     },
     offline: {
-      events: [mockOriginalEvent, mockDuplicateEvent]
+      events: [mockOriginalEvent]
+    },
+    msw: {
+      handlers: {
+        events: [tRPCMsw.event.getDuplicates.query(() => [mockDuplicateEvent])]
+      }
     }
   },
   play: async ({ canvasElement }) => {
@@ -223,24 +245,32 @@ export const DuplicateWithSameLabels: Story = {
             }
             return x
           })
-        },
-        {
-          ...mockDuplicateEvent,
-          actions: mockDuplicateEvent.actions.map((x) => {
-            if (x.type === ActionType.DECLARE) {
-              return {
-                ...x,
-                declaration: {
-                  ...x.declaration,
-                  'applicant.contactMethod': 'PHONE',
-                  'applicant.contact': '0912345678'
-                }
-              }
-            }
-            return x
-          })
         }
       ]
+    },
+    msw: {
+      handlers: {
+        events: [
+          tRPCMsw.event.getDuplicates.query(() => [
+            {
+              ...mockDuplicateEvent,
+              actions: mockDuplicateEvent.actions.map((x) => {
+                if (x.type === ActionType.DECLARE) {
+                  return {
+                    ...x,
+                    declaration: {
+                      ...x.declaration,
+                      'applicant.contactMethod': 'PHONE',
+                      'applicant.contact': '0912345678'
+                    }
+                  }
+                }
+                return x
+              })
+            }
+          ])
+        ]
+      }
     }
   },
   play: async ({ canvasElement }) => {
