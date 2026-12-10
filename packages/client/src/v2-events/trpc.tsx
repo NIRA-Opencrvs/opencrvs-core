@@ -10,11 +10,7 @@
  */
 import type { AppRouter } from '@gateway/v2-events/events/router'
 import { QueryClient } from '@tanstack/react-query'
-import {
-  PersistQueryClientProvider,
-  type PersistedClient,
-  type Persister
-} from '@tanstack/react-query-persist-client'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import {
   createTRPCClient,
   httpLink,
@@ -26,12 +22,11 @@ import {
   createTRPCContext,
   createTRPCOptionsProxy
 } from '@trpc/tanstack-react-query'
-import { partition } from 'lodash'
 import React from 'react'
 import superjson from 'superjson'
 import { getUUID } from '@opencrvs/commons/client'
 import { getToken } from '@client/utils/authUtils'
-import { storage } from '@client/storage'
+import { createIDBPersister } from '@client/v2-events/queryPersister'
 import { sessionExpiryLink } from '@client/v2-events/sessionExpiryLink'
 import {
   getHttpStatus,
@@ -104,88 +99,6 @@ function getQueryClient() {
   })
 }
 
-function createIDBPersister(storageIdentifier: string) {
-  const fullStorageIdentifier = `react-query-${storageIdentifier}`
-  const largeQueryStorageIdentifier = `react-query-large-query-storage-${storageIdentifier}`
-
-  return {
-    /** By default, client is persisted whenever a query/mutation occurs */
-    persistClient: async (client) => {
-      /* 1. Since queries are persisted frequently, we separate out the ones that are flagged as large.
-       * Serializing data is a synchronous process and freezes the client, so we want to minimise how often it happens.
-       * For large payloads, ensure staleTime is set for queries to avoid frequent updates.
-       */
-      const [largeQueries, normalQueries] = partition(
-        client.clientState.queries,
-        (query) => query.meta?.useLargeQueryStorage === true
-      )
-
-      const clientWithoutLargeQueries = {
-        ...client,
-        clientState: {
-          ...client.clientState,
-          queries: normalQueries
-        }
-      }
-
-      // 2. Persist the main client without large queries
-      await storage.setItem(fullStorageIdentifier, clientWithoutLargeQueries)
-
-      // 3. Persist large queries only if they have changed since the last persist to avoid unnecessary serialization.
-      const changed = largeQueries.some((query) => {
-        if (query.state.status !== 'success') {
-          return false
-        }
-
-        if (query.state.fetchStatus === 'fetching') {
-          return false
-        }
-
-        const updatedAt = query.state.dataUpdatedAt
-        const dehydratedAt = query.dehydratedAt
-
-        // During the first load updatedAt === dehydratedAt.
-        return dehydratedAt === undefined || updatedAt >= dehydratedAt
-      })
-
-      if (changed) {
-        await storage.setItem(largeQueryStorageIdentifier, largeQueries)
-      }
-    },
-    /** Restore client from storage on page change / refresh. Expected to happen more rarely. */
-    restoreClient: async () => {
-      const client = await storage.getItem<PersistedClient>(
-        fullStorageIdentifier
-      )
-
-      if (!client) {
-        return undefined
-      }
-
-      const largeQueries = await storage.getItem<
-        PersistedClient['clientState']['queries']
-      >(largeQueryStorageIdentifier)
-
-      // 4. Re-attach large queries to the client to provide consistent state.
-      if (largeQueries) {
-        return {
-          ...client,
-          clientState: {
-            ...client.clientState,
-            queries: [...client.clientState.queries, ...largeQueries]
-          }
-        }
-      }
-
-      return client
-    },
-    removeClient: async () => {
-      await storage.removeItem(fullStorageIdentifier)
-      await storage.removeItem(largeQueryStorageIdentifier)
-    }
-  } satisfies Persister
-}
-
 export const trpcClient = getTrpcClient()
 
 export const queryClient = getQueryClient()
@@ -222,12 +135,33 @@ export function TRPCProvider({
   waitForClientRestored?: boolean
 }) {
   const [queriesRestored, setQueriesRestored] = React.useState(false)
+  // The persister keeps track of unsaved changes, so the same instance must be used for every render.
+  const [persister] = React.useState(() => createIDBPersister(storeIdentifier))
+
+  // Save the remaining changes before the page is hidden, closed or reloaded.
+  React.useEffect(() => {
+    const flush = () => void persister.flush()
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') {
+        flush()
+      }
+    }
+
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+      flush()
+    }
+  }, [persister])
 
   return (
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={{
-        persister: createIDBPersister(storeIdentifier),
+        persister,
         buster: 'persisted-indexed-db',
         maxAge: Infinity,
         dehydrateOptions: {

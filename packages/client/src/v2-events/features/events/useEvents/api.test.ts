@@ -66,4 +66,22 @@ describe('updateLocalEventIndex', () => {
     )
     expect(updated?.results.find((r) => r.id === 'abc')?.status).toBe('PENDING')
   })
+
+  it('does not touch cached queries that do not contain the event', () => {
+    const queryKey = trpcOptionsProxy.event.search.queryKey({
+      query: { type: 'and', clauses: [{ status: 'REGISTERED' }] }
+    })
+    queryClient.setQueryData(queryKey, {
+      total: 1,
+      results: [{ id: 'abc', status: 'REGISTERED' }] as EventIndex[]
+    })
+    const stateBefore = queryClient.getQueryState(queryKey)
+
+    updateLocalEventIndex(
+      tennisClubMembershipEventDocument.id,
+      tennisClubMembershipEventDocument
+    )
+
+    expect(queryClient.getQueryState(queryKey)).toBe(stateBefore)
+  })
 })
