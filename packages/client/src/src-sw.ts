@@ -15,7 +15,7 @@ import {
   cleanupOutdatedCaches
 } from 'workbox-precaching'
 import { registerRoute, NavigationRoute } from 'workbox-routing'
-import { NetworkFirst, CacheFirst } from 'workbox-strategies'
+import { NetworkFirst, CacheFirst, NetworkOnly } from 'workbox-strategies'
 import { clientsClaim } from 'workbox-core'
 import { MINIO_REGEX } from '@opencrvs/commons/client'
 
@@ -69,6 +69,10 @@ registerRoute(/http(.+)conditionals\.js$/, new NetworkFirst())
 registerRoute(/http(.+)config$/, new NetworkFirst())
 // This caches certificates fetched from the countryconfig microservice
 registerRoute(/api\/countryconfig\/certificates/, new NetworkFirst())
+
+// Presigned URLs expire, so the responses containing them must not be cached.
+// These paths also match MINIO_REGEX, so this needs to be registered before it.
+registerRoute(/\/api\/presigned-url\//, new NetworkOnly())
 
 // This caches the minio urls
 registerRoute(MINIO_REGEX, new CacheFirst())

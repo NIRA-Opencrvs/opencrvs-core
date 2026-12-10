@@ -279,9 +279,10 @@ export async function deleteLocalEvent(updatedEvent: EventDocument) {
   return refetchAllSearchQueries()
 }
 
-export async function onAssign(updatedEvent: EventDocument) {
+export function onAssign(updatedEvent: EventDocument) {
   setEventData(updatedEvent.id, updatedEvent)
-  await invalidateWorkqueues()
+  // The record is ready to use, so do not keep it loading until the workqueue counts are refreshed.
+  void invalidateWorkqueues()
 
   const lastAssignment = findLastAssignmentAction(updatedEvent.actions)
 

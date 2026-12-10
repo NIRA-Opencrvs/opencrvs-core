@@ -113,26 +113,62 @@ const DELETE_MUTATION_KEY = 'deleteFile'
 async function getPresignedUrl(filePath: FullDocumentPath) {
   const url = joinUrlPaths('/api/presigned-url', filePath)
 
-  const response = await fetch(url, {
+  // Presigned URLs expire, so a saved response must never be reused. The path ends with a file extension,
+  // so service workers that are not up to date save it like an image. A unique URL avoids getting that response.
+  const response = await fetch(`${url}?cacheBust=${Date.now()}`, {
     method: 'GET',
+    cache: 'no-store',
     headers: {
       Authorization: `Bearer ${getToken()}`
     }
   })
 
-  const res = await response.json()
-  return res
+  if (!response.ok) {
+    // eslint-disable-next-line no-console
+    console.error(
+      `Failed to get presigned URL for ${filePath}. Status: ${response.status}`
+    )
+    return undefined
+  }
+
+  const res: { presignedURL: string } = await response.json()
+  return res.presignedURL
 }
 
+/** Downloads in progress, so that the same file is not downloaded twice at the same time. */
+const pendingFilePrecaches = new Map<string, Promise<void>>()
+
 export async function precacheFile(path: FullDocumentPath) {
-  const presignedUrl = (await getPresignedUrl(path)).presignedURL
+  const url = getUnsignedFileUrl(path)
+  const pending = pendingFilePrecaches.get(url)
+  if (pending) {
+    return pending
+  }
 
-  const file = await fetchFileFromUrl(presignedUrl, path)
+  const precache = (async () => {
+    // Files are displayed using the unsigned URL, so only an exact match counts.
+    // The service worker also caches the presigned URL, which cannot be used for displaying.
+    if (await caches.match(url)) {
+      return
+    }
 
-  if (file) {
-    const url = getUnsignedFileUrl(path)
+    const presignedUrl = await getPresignedUrl(path)
+    if (!presignedUrl) {
+      return
+    }
 
-    await cacheFile({ url, file })
+    const file = await fetchFileFromUrl(presignedUrl, path)
+
+    if (file) {
+      await cacheFile({ url, file })
+    }
+  })()
+
+  pendingFilePrecaches.set(url, precache)
+  try {
+    await precache
+  } finally {
+    pendingFilePrecaches.delete(url)
   }
 }
 

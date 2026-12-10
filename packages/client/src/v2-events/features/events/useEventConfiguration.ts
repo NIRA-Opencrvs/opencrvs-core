@@ -12,15 +12,29 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { EventConfig } from '@opencrvs/commons/client'
 import { useTRPC } from '@client/v2-events/trpc'
 
+const APP_LOADED_AT = Date.now()
+const ONE_DAY = 1000 * 60 * 60 * 24
+
 /**
- * Fetches configured events and finds a matching event
+ * Event configurations only change when country config is redeployed, so they are not refetched on every mount.
+ *
+ * The query cache is persisted in IndexedDB. Data restored from a previous page load is treated as stale,
+ * so it is shown immediately but refreshed once in the background. This way a reload always picks up a new deployment.
+ */
+function getEventConfigStaleTime(query: { state: { dataUpdatedAt: number } }) {
+  return query.state.dataUpdatedAt < APP_LOADED_AT ? 0 : ONE_DAY
+}
+
+/**
+ * Fetches configured events. Cached for a day, or until the page is reloaded.
  * @returns a list of event configurations
  */
 export function useEventConfigurations() {
   const trpc = useTRPC()
   const config = useSuspenseQuery({
     ...trpc.event.config.get.queryOptions(),
-    queryKey: trpc.event.config.get.queryKey()
+    queryKey: trpc.event.config.get.queryKey(),
+    staleTime: getEventConfigStaleTime
   }).data
 
   return config

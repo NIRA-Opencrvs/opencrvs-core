@@ -9,29 +9,47 @@
  * Copyright (C) The OpenCRVS Authors located at https://github.com/opencrvs/opencrvs-core/blob/master/AUTHORS.
  */
 
-import { TRPCClientError } from '@trpc/client'
+import { useQuery } from '@tanstack/react-query'
+import { EventDocument, getAcceptedActions } from '@opencrvs/commons/client'
 import { trpcClient } from '@client/v2-events/trpc'
-import { cacheFiles } from '@client/v2-events/features/files/cache'
-import { cacheUsersFromEventDocument } from '@client/v2-events/features/users/cache'
-import { setEventData } from '../../useEvents/api'
+import { getFilepathsFromActionDocument } from '@client/v2-events/features/files/cache'
+import { precacheFile } from '@client/v2-events/features/files/useFileUpload'
 
-export async function prefetchPotentialDuplicates(eventId: string) {
-  try {
-    const potentialDuplicates = await trpcClient.event.getDuplicates.query({
-      eventId
-    })
-    for (const eventDocument of potentialDuplicates) {
-      await Promise.all([
-        cacheFiles(eventDocument),
-        cacheUsersFromEventDocument(eventDocument)
-      ])
-      setEventData(eventDocument.id, eventDocument)
-    }
-  } catch (error) {
-    if (error instanceof TRPCClientError && error.data?.httpStatus === 403) {
-      // Do nothing, the user is not authorized to see duplicates
-    } else {
-      throw error
-    }
-  }
+/**
+ * Fetches the records flagged as potential duplicates of the event, without their files.
+ *
+ * Fetched each time the review is opened, so that records are compared against their latest version.
+ * They are kept out of the `event.get` cache, which is for records the user has downloaded.
+ */
+export function usePotentialDuplicates(eventId: string) {
+  return useQuery({
+    queryKey: ['duplicate-review-records', eventId],
+    queryFn: async () => trpcClient.event.getDuplicates.query({ eventId }),
+    gcTime: 0,
+    // Reading a record is audit logged, so it should not be refetched automatically.
+    staleTime: Infinity,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false
+  })
+}
+
+/**
+ * Downloads the files of one duplicate. Files already in the browser cache are not downloaded again.
+ * A file that fails to download does not prevent comparing the rest of the record.
+ */
+export function useDuplicateFiles(duplicate: EventDocument) {
+  return useQuery({
+    queryKey: ['duplicate-review-files', duplicate.id, duplicate.updatedAt],
+    queryFn: async () => {
+      const paths = getFilepathsFromActionDocument(
+        getAcceptedActions(duplicate)
+      )
+      await Promise.allSettled(paths.map(precacheFile))
+      return true
+    },
+    gcTime: 0,
+    staleTime: Infinity,
+    // Cached files are available offline, so do not wait for the connection.
+    networkMode: 'always'
+  })
 }

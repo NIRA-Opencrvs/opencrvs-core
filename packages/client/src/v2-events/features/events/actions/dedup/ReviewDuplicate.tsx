@@ -18,13 +18,25 @@ import { useNavigate } from 'react-router-dom'
 import {
   ActionType,
   EventDocument,
-  EventIndex,
   getActionReview,
   getCurrentEventState,
   getDeclaration
 } from '@opencrvs/commons/client'
-import { FormTabs, Frame, Icon, IFormTabs, Spinner } from '@opencrvs/components'
+import {
+  Button,
+  Content,
+  FormTabs,
+  Frame,
+  Icon,
+  IFormTabs,
+  Spinner
+} from '@opencrvs/components'
 import { Duplicate } from '@opencrvs/components/lib/icons'
+import {
+  buttonMessages,
+  constantsMessages,
+  errorMessages
+} from '@client/i18n/messages'
 import { useEventConfiguration } from '@client/v2-events/features/events/useEventConfiguration'
 import { useEvents } from '@client/v2-events/features/events/useEvents/useEvents'
 import { ROUTES } from '@client/v2-events/routes'
@@ -34,6 +46,7 @@ import { withSuspense } from '@client/v2-events/components/withSuspense'
 import { FormHeader } from '@client/v2-events/layouts/form/FormHeader'
 import { findLocalEventDocument } from '../../useEvents/api'
 import { useValidatorContext } from '../../../../hooks/useValidatorContext'
+import { useDuplicateFiles, usePotentialDuplicates } from './getDuplicates'
 import { DuplicateForm } from './DuplicateForm'
 import { DuplicateComparison } from './DuplicateComparison'
 
@@ -125,52 +138,106 @@ const TopBar = styled.div`
   z-index: 1;
 `
 
-function ReviewDuplicate() {
-  const { eventId } = useTypedParams(ROUTES.V2.EVENTS.DECLARE.REVIEW)
+function DuplicateComparisonWithFiles({
+  originalEvent,
+  duplicateEvent
+}: {
+  originalEvent: EventDocument
+  duplicateEvent: EventDocument
+}) {
+  const { eventConfiguration } = useEventConfiguration(originalEvent.type)
+  const { isPending } = useDuplicateFiles(duplicateEvent)
 
-  const intl = useIntl()
-  const navigate = useNavigate()
-  const events = useEvents()
-  const event = events.getEvent.findFromCache(eventId).data
-  const validatorContext = useValidatorContext(event)
-
-  useEffect(() => {
-    if (!event) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `Event with id ${eventId} not found in cache. Redirecting to overview.`
-      )
-      return navigate(ROUTES.V2.EVENTS.OVERVIEW.buildPath({ eventId }))
-    }
-  }, [event, eventId, navigate])
-
-  if (!event) {
-    return <div />
+  if (isPending) {
+    return <Spinner id="duplicate-documents-spinner" />
   }
 
-  const [selectedTab, selectTab] = useState<string>(event.trackingId)
+  return (
+    <DuplicateComparison
+      originalEvent={originalEvent}
+      originalEventState={getCurrentEventState(
+        originalEvent,
+        eventConfiguration
+      )}
+      potentialDuplicateEvent={duplicateEvent}
+      potentialDuplicateEventState={getCurrentEventState(
+        duplicateEvent,
+        eventConfiguration
+      )}
+    />
+  )
+}
+
+/** Loads the duplicate when its tab is opened. A failure only affects this tab, not the whole review. */
+function DuplicateTab({
+  originalEvent,
+  duplicateId,
+  duplicatesQuery
+}: {
+  originalEvent: EventDocument
+  duplicateId: string
+  duplicatesQuery: ReturnType<typeof usePotentialDuplicates>
+}) {
+  const intl = useIntl()
+  const { data, isFetching, isPaused, refetch } = duplicatesQuery
+
+  if (isFetching) {
+    return <Spinner id="duplicate-records-spinner" />
+  }
+
+  // The user may have downloaded the duplicate earlier. Use that if the latest version is not available.
+  const duplicateEvent =
+    data?.find(({ id }) => id === duplicateId) ??
+    findLocalEventDocument(duplicateId)
+
+  if (!duplicateEvent) {
+    return (
+      <Content
+        bottomActionButtons={[
+          <Button
+            key="retry"
+            disabled={isPaused}
+            id="retry-duplicate"
+            type="primary"
+            onClick={async () => refetch()}
+          >
+            {intl.formatMessage(buttonMessages.retry)}
+          </Button>
+        ]}
+        title={intl.formatMessage(
+          isPaused
+            ? constantsMessages.noConnection
+            : errorMessages.pleaseTryAgainError
+        )}
+      />
+    )
+  }
+
+  return (
+    <DuplicateComparisonWithFiles
+      key={duplicateEvent.id}
+      duplicateEvent={duplicateEvent}
+      originalEvent={originalEvent}
+    />
+  )
+}
+
+function ReviewDuplicateContent({ event }: { event: EventDocument }) {
+  const intl = useIntl()
+  const { formatMessage } = useIntlFormatMessageWithFlattenedParams()
+  const validatorContext = useValidatorContext(event)
 
   const { eventConfiguration: configuration } = useEventConfiguration(
     event.type
   )
 
   const eventState = getCurrentEventState(event, configuration)
+  const duplicatesQuery = usePotentialDuplicates(event.id)
 
-  const potentialDuplicates = eventState.potentialDuplicates.reduce<
-    Record<string, { eventState: EventIndex; event: EventDocument }>
-  >((acc, { id, trackingId }) => {
-    const localEvent = findLocalEventDocument(id)
-    if (!localEvent) {
-      throw new Error(
-        `Event with id ${id} and trackingId ${trackingId} not found in cache.`
-      )
-    }
-    acc[trackingId] = {
-      eventState: getCurrentEventState(localEvent, configuration),
-      event: localEvent
-    }
-    return acc
-  }, {})
+  const [selectedTab, selectTab] = useState<string>(event.trackingId)
+  const selectedDuplicate = eventState.potentialDuplicates.find(
+    ({ trackingId }) => trackingId === selectedTab
+  )
 
   const tabs: IFormTabs[] = [
     {
@@ -186,8 +253,6 @@ function ReviewDuplicate() {
   ]
 
   const { title, fields } = getActionReview(configuration, ActionType.READ)
-  const { formatMessage } = useIntlFormatMessageWithFlattenedParams()
-
   const formConfig = getDeclaration(configuration)
 
   return (
@@ -210,7 +275,13 @@ function ReviewDuplicate() {
           onTabClick={(id: string) => selectTab(id)}
         />
       </TopBar>
-      {selectedTab === event.trackingId ? (
+      {selectedDuplicate ? (
+        <DuplicateTab
+          duplicateId={selectedDuplicate.id}
+          duplicatesQuery={duplicatesQuery}
+          originalEvent={event}
+        />
+      ) : (
         <React.Suspense fallback={<Spinner id="event-form-spinner" />}>
           <ReviewComponent.Body
             readonlyMode
@@ -225,18 +296,33 @@ function ReviewDuplicate() {
             {null}
           </ReviewComponent.Body>
         </React.Suspense>
-      ) : (
-        <DuplicateComparison
-          originalEvent={event}
-          originalEventState={eventState}
-          potentialDuplicateEvent={potentialDuplicates[selectedTab].event}
-          potentialDuplicateEventState={
-            potentialDuplicates[selectedTab].eventState
-          }
-        />
       )}
     </Frame>
   )
+}
+
+function ReviewDuplicate() {
+  const { eventId } = useTypedParams(ROUTES.V2.EVENTS.DECLARE.REVIEW)
+
+  const navigate = useNavigate()
+  const events = useEvents()
+  const event = events.getEvent.findFromCache(eventId).data
+
+  useEffect(() => {
+    if (!event) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `Event with id ${eventId} not found in cache. Redirecting to overview.`
+      )
+      return navigate(ROUTES.V2.EVENTS.OVERVIEW.buildPath({ eventId }))
+    }
+  }, [event, eventId, navigate])
+
+  if (!event) {
+    return <div />
+  }
+
+  return <ReviewDuplicateContent key={event.id} event={event} />
 }
 
 export const ReviewDuplicateIndex = withSuspense(ReviewDuplicate)

@@ -177,3 +177,69 @@ export const MarkAsNotDuplucateAndRegister: Story = {
     })
   }
 }
+
+export const LoadsMissingDuplicateFromServer: Story = {
+  parameters: {
+    reactRouter: {
+      router: routesConfig,
+      initialPath: ROUTES.V2.EVENTS.REVIEW_POTENTIAL_DUPLICATE.buildPath({
+        eventId: mockOriginalEvent.id
+      })
+    },
+    offline: {
+      events: [mockOriginalEvent]
+    },
+    msw: {
+      handlers: {
+        events: [tRPCMsw.event.getDuplicates.query(() => [mockDuplicateEvent])]
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const duplicateTab = await canvas.findByRole('button', {
+      name: duplicates[0].trackingId
+    })
+
+    await userEvent.click(duplicateTab)
+    await canvas.findAllByText(
+      (_content, element) =>
+        element?.textContent?.trim() ===
+        `Review ${mockOriginalEvent.trackingId} against ${duplicates[0].trackingId}`
+    )
+  }
+}
+
+export const UnavailableDuplicateDoesNotBreakReview: Story = {
+  parameters: {
+    reactRouter: {
+      router: routesConfig,
+      initialPath: ROUTES.V2.EVENTS.REVIEW_POTENTIAL_DUPLICATE.buildPath({
+        eventId: mockOriginalEvent.id
+      })
+    },
+    chromatic: { disableSnapshot: true },
+    offline: {
+      events: [mockOriginalEvent]
+    },
+    msw: {
+      handlers: {
+        events: [tRPCMsw.event.getDuplicates.query(() => [])]
+      }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+
+    await userEvent.click(
+      await canvas.findByRole('button', { name: duplicates[0].trackingId })
+    )
+    await canvas.findByRole('button', { name: 'Retry' })
+
+    // The record itself can still be reviewed
+    await userEvent.click(
+      await canvas.findByRole('button', { name: mockOriginalEvent.trackingId })
+    )
+    await canvas.findByRole('button', { name: /Not a duplicate/i })
+  }
+}
