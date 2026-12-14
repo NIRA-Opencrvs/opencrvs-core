@@ -41,6 +41,15 @@ describe('EventIndex utils', () => {
     })
   })
 
+  test('encodes a hidden (null) NAME field without throwing', () => {
+    const withNullName = eventQueryDataGenerator({
+      declaration: { 'applicant.name': null }
+    })
+    expect(
+      encodeEventIndex(withNullName, eventConfig).declaration
+    ).toEqual({ applicant____name: null })
+  })
+
   test('decodes EventIndex', () => {
     const decodedEventIndex = decodeEventIndex(eventConfig, encodedEventIndex)
     expect(decodedEventIndex.declaration).toEqual({
