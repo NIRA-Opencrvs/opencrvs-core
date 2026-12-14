@@ -9,7 +9,7 @@
  * Copyright (C) The OpenCRVS Authors located at https://github.com/opencrvs/opencrvs-core/blob/master/AUTHORS.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { cloneDeep } from 'lodash'
 import QRCode from 'qrcode'
@@ -234,25 +234,41 @@ export const usePrintableCertificate = ({
 
   const certificateFonts = certificateConfig?.fonts ?? {}
 
-  const svgCode =
-    language && certificateConfig?.svg
-      ? addFontsToSvg(
-          compileSvg({
-            templateString: certificateConfig.svg,
-            $metadata: modifiedMetadata,
-            $declaration: declaration,
-            $actions: getAcceptedActions(event),
-            review: true,
-            locations,
-            users,
-            language,
-            config,
-            adminLevels,
-            qrCode: previewQrCode
-          }),
-          certificateFonts
-        )
-      : null
+  // Compiling the certificate is expensive (seconds for large templates), so only redo it when its inputs change.
+  // modifiedMetadata, declaration and certificateFonts are derived from event, eventConfiguration and certificateConfig.
+  const svgCode = useMemo(
+    () =>
+      language && certificateConfig?.svg
+        ? addFontsToSvg(
+            compileSvg({
+              templateString: certificateConfig.svg,
+              $metadata: modifiedMetadata,
+              $declaration: declaration,
+              $actions: getAcceptedActions(event),
+              review: true,
+              locations,
+              users,
+              language,
+              config,
+              adminLevels,
+              qrCode: previewQrCode
+            }),
+            certificateFonts
+          )
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      event,
+      eventConfiguration,
+      certificateConfig,
+      language,
+      locations,
+      users,
+      config,
+      adminLevels,
+      previewQrCode
+    ]
+  )
 
   // Always call this hook, even when the certificate config is not ready yet.
   // This prevents React hook-order errors while the preview is loading.
