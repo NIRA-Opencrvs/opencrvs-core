@@ -9,7 +9,7 @@
  * Copyright (C) The OpenCRVS Authors located at https://github.com/opencrvs/opencrvs-core/blob/master/AUTHORS.
  */
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { defineMessages, useIntl } from 'react-intl'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { v4 as uuid } from 'uuid'
@@ -192,28 +192,41 @@ export function Review() {
     throw new Error(`User with id ${userDetails.id} not found in users list`)
   }
 
-  // Pass the full action list (not only accepted actions) to the certificate
-  const actionsWithAnOptimisticPrintAction = fullEvent.actions.concat({
-    type: ActionType.PRINT_CERTIFICATE,
-    id: getUUID(),
-    transactionId: getUUID(),
-    createdByUserType: 'user',
-    createdAt: new Date().toISOString(),
-    createdBy: userFromUsersList.id,
-    createdByRole: userFromUsersList.role,
-    status: 'Accepted',
-    declaration: {},
-    annotation,
-    originalActionId: null,
-    createdBySignature: userFromUsersList.signature,
-    createdAtLocation: userDetails.primaryOffice.id as UUID,
-    content: {
-      templateId: certificateConfig?.id
-    }
-  } satisfies PrintCertificateAction)
+  // Pass the full action list (not only accepted actions) to the certificate.
+  // Memoised so the (expensive) certificate preview is not recompiled on every render.
+  const eventWithOptimisticPrintAction = useMemo(
+    () => ({
+      ...fullEvent,
+      actions: fullEvent.actions.concat({
+        type: ActionType.PRINT_CERTIFICATE,
+        id: getUUID(),
+        transactionId: getUUID(),
+        createdByUserType: 'user',
+        createdAt: new Date().toISOString(),
+        createdBy: userFromUsersList.id,
+        createdByRole: userFromUsersList.role,
+        status: 'Accepted',
+        declaration: {},
+        annotation,
+        originalActionId: null,
+        createdBySignature: userFromUsersList.signature,
+        createdAtLocation: userDetails.primaryOffice.id as UUID,
+        content: {
+          templateId: certificateConfig?.id
+        }
+      } satisfies PrintCertificateAction)
+    }),
+    [
+      fullEvent,
+      annotation,
+      userFromUsersList,
+      userDetails.primaryOffice.id,
+      certificateConfig?.id
+    ]
+  )
 
   const { svgCode, preparePdfCertificate } = usePrintableCertificate({
-    event: { ...fullEvent, actions: actionsWithAnOptimisticPrintAction },
+    event: eventWithOptimisticPrintAction,
     config: eventConfiguration,
     locations,
     users,

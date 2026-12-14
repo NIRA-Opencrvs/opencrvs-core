@@ -300,6 +300,14 @@ export function compileSvg({
   )
   const fieldConfigs = config.declaration.pages.flatMap((x) => x.fields)
   const resolvedDeclaration = stringifyDeclaration(fieldConfigs, $declaration)
+  // Resolved once per certificate: doing it per $lookup call made large templates take seconds.
+  const resolvedMetadata = stringifyEventMetadata({
+    metadata: $metadata,
+    intl,
+    locations,
+    users,
+    adminLevels
+  })
 
   for (const helperName of Object.keys(customHelpers)) {
     /*
@@ -362,14 +370,6 @@ export function compileSvg({
    */
   function $lookup(obj: EventMetadata | EventState, propertyPath: string) {
     function doLookup() {
-      const resolvedMetadata = stringifyEventMetadata({
-        metadata: $metadata,
-        intl,
-        locations,
-        users,
-        adminLevels
-      })
-
       if (isEqual($metadata, obj)) {
         return getMixedPath(resolvedMetadata, propertyPath)
       }
