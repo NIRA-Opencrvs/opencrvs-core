@@ -40,10 +40,35 @@ import {
 } from '@client/v2-events/trpc'
 import { isTemporaryId, RequireKey } from '@client/v2-events/utils'
 
+/**
+ * Offline drafts have been seen reaching the server with `annotation.annotation === annotation`,
+ * which crashes JSON serialisation and leaves the mutation retrying forever. Root cause still unknown;
+ * this breaks the cycle so stuck drafts can be saved.
+ */
+export function dropSelfReferencingAnnotation<A>(annotation: A): A {
+  if (
+    !isObject(annotation) ||
+    (annotation as Record<string, unknown>).annotation !== annotation
+  ) {
+    return annotation
+  }
+  const { annotation: _self, ...rest } = annotation as Record<string, unknown>
+  // eslint-disable-next-line no-console
+  console.error('Dropped self-referencing annotation', Object.keys(rest))
+  return rest as A
+}
+
 export function waitUntilEventIsCreated<T extends { eventId: string }, R>(
   canonicalMutationFn: (params: T) => Promise<R>
 ): (params: T) => Promise<R> {
-  return async (params) => {
+  return async (rawParams) => {
+    const params =
+      'annotation' in rawParams
+        ? {
+            ...rawParams,
+            annotation: dropSelfReferencingAnnotation(rawParams.annotation)
+          }
+        : rawParams
     const { eventId } = params
 
     if (!isTemporaryId(eventId)) {
