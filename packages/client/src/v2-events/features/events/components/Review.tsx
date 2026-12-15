@@ -45,6 +45,7 @@ import {
 import { FormFieldGenerator } from '@client/v2-events/components/forms/FormFieldGenerator'
 import { getCountryLogoFile } from '@client/offline/selectors'
 import { withSuspense } from '@client/v2-events/components/withSuspense'
+import { useModal } from '@client/v2-events/hooks/useModal'
 import { Output } from './Output'
 import { DocumentViewer } from './DocumentViewer'
 
@@ -973,6 +974,54 @@ function AcceptActionModal({
   )
 }
 
+type ReviewActionProps = React.ComponentProps<typeof ReviewActionComponent>
+type ConfirmationCopy = React.ComponentProps<typeof AcceptActionModal>['copy']
+
+// Keep dialog state below the form so opening or cancelling a confirmation
+// doesn't revalidate and render the entire declaration.
+function ConfirmActions({
+  action,
+  eventLabel,
+  messages,
+  onConfirm,
+  ...props
+}: ReviewActionProps & {
+  action: 'Declare' | 'Validate' | 'Register'
+  eventLabel: MessageDescriptor
+  messages: { modal: Omit<ConfirmationCopy, 'eventLabel'> | undefined }
+}) {
+  const [modal, openModal] = useModal()
+
+  async function confirmAction() {
+    const copy = messages.modal
+    if (!copy || modal) {
+      return
+    }
+
+    const confirmed = await openModal<boolean | null>((close) => (
+      <AcceptActionModal
+        action={action}
+        close={close}
+        copy={{ ...copy, eventLabel }}
+      />
+    ))
+    if (confirmed) {
+      onConfirm?.()
+    }
+  }
+
+  return (
+    <>
+      <ReviewActionComponent
+        {...props}
+        messages={messages}
+        onConfirm={onConfirm ? confirmAction : undefined}
+      />
+      {modal}
+    </>
+  )
+}
+
 export const REJECT_ACTIONS = {
   ARCHIVE: 'ARCHIVE',
   SEND_FOR_UPDATE: 'SEND_FOR_UPDATE'
@@ -1271,6 +1320,7 @@ function ApproveEscalationActionModal({
 export const Review = {
   Body: withSuspense(ReviewComponent),
   Actions: ReviewActionComponent,
+  ConfirmActions,
   EditModal,
   ActionModal: {
     Accept: AcceptActionModal,
