@@ -123,16 +123,15 @@ export const ReviewForLocalRegistrarCompleteInteraction: Story = {
     }
   },
   play: async ({ canvasElement, step }) => {
-    await step('Modal has scope based on content', async () => {
+    await step('One click opens the registration confirmation', async () => {
       const canvas = within(canvasElement)
-      await waitFor(async () => {
-        const registerButton = await canvas.findByRole('button', {
-          name: 'Register'
-        })
-
-        await expect(registerButton).toBeEnabled()
-        await userEvent.click(registerButton)
+      const registerButton = await canvas.findByRole('button', {
+        name: 'Register'
       })
+      await waitFor(async () => {
+        await expect(registerButton).toBeEnabled()
+      })
+      await userEvent.click(registerButton)
 
       const modal = within(await canvas.findByRole('dialog'))
 

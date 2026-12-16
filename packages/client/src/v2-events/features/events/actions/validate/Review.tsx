@@ -212,32 +212,9 @@ export function Review() {
     return
   }
 
-  async function handleValidation() {
-    const confirmedValidation = await openModal<boolean | null>((close) => {
-      if (reviewActionConfiguration.messages.modal === undefined) {
-        // eslint-disable-next-line no-console
-        console.error(
-          'Tried to render validate modal without message definitions.'
-        )
-        return null
-      }
-
-      return (
-        <ReviewComponent.ActionModal.Accept
-          action="Validate"
-          close={close}
-          copy={{
-            ...reviewActionConfiguration.messages.modal,
-            eventLabel: config.label
-          }}
-        />
-      )
-    })
-
-    if (confirmedValidation) {
-      reviewActionConfiguration.onConfirm(eventId)
-      closeActionView(slug)
-    }
+  function handleValidation() {
+    reviewActionConfiguration.onConfirm(eventId)
+    closeActionView(slug)
   }
 
   async function handleRejection() {
@@ -374,7 +351,9 @@ export function Review() {
         onAnnotationChange={(values) => setAnnotation(values)}
         onEdit={handleEdit}
       >
-        <ReviewComponent.Actions
+        <ReviewComponent.ConfirmActions
+          action="Validate"
+          eventLabel={config.label}
           icon={reviewActionConfiguration.icon}
           incomplete={reviewActionConfiguration.incomplete}
           messages={{

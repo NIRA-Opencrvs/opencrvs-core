@@ -126,18 +126,26 @@ export const ReviewForLocalRegistrarCompleteInteraction: Story = {
     }
   },
   play: async ({ canvasElement, step }) => {
-    await step('Modal has scope based on content', async () => {
+    await step('One click opens the registration confirmation', async () => {
       const canvas = within(canvasElement)
-
+      const registerButton = await canvas.findByRole('button', {
+        name: 'Register'
+      })
       await waitFor(async () => {
-        const registerButton = await canvas.findByRole('button', {
-          name: 'Register'
-        })
-
         await expect(registerButton).toBeEnabled()
-        await userEvent.click(registerButton)
+      })
+      await userEvent.click(registerButton)
+
+      const dialog = await canvas.findByRole('dialog')
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel' })
+      )
+      await expect(canvas.queryByRole('dialog')).not.toBeInTheDocument()
+      await expect(declarationTrpcMsw.events.getSpyCalls()).toMatchObject({
+        'event.actions.register.request': false
       })
 
+      await userEvent.click(registerButton)
       const modal = within(await canvas.findByRole('dialog'))
 
       await modal.findByText('Register the tennis club membership application?')

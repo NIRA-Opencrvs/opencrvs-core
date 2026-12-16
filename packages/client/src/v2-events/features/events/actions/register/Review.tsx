@@ -175,40 +175,21 @@ export function Review() {
     return
   }
 
-  async function handleRegistration() {
-    const confirmedRegistration = await openModal<boolean | null>((close) => {
-      if (messages.modal === undefined) {
-        // eslint-disable-next-line no-console
-        console.error(
-          'Tried to render register modal without message definitions.'
-        )
-        return
-      }
-
-      return (
-        <ReviewComponent.ActionModal.Accept
-          action="Register"
-          close={close}
-          copy={{ ...messages.modal, eventLabel: config.label }}
-        />
-      )
+  function handleRegistration() {
+    registerMutation.mutate({
+      eventId,
+      declaration: isEscalatedRecord
+        ? {
+            ...form,
+            'review.escalated': false,
+            'review.escalationRole': '',
+            'review.escalationComment': ''
+          }
+        : form,
+      transactionId: uuid(),
+      annotation
     })
-    if (confirmedRegistration) {
-      registerMutation.mutate({
-        eventId,
-        declaration: isEscalatedRecord
-          ? {
-              ...form,
-              'review.escalated': false,
-              'review.escalationRole': '',
-              'review.escalationComment': ''
-            }
-          : form,
-        transactionId: uuid(),
-        annotation
-      })
-      closeActionView(slug)
-    }
+    closeActionView(slug)
   }
 
   async function handleRejection() {
@@ -348,7 +329,9 @@ export function Review() {
         onAnnotationChange={(values) => setAnnotation(values)}
         onEdit={handleEdit}
       >
-        <ReviewComponent.Actions
+        <ReviewComponent.ConfirmActions
+          action="Register"
+          eventLabel={config.label}
           icon="Check"
           incomplete={incomplete}
           messages={{

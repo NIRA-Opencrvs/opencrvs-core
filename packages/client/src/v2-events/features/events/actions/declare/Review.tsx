@@ -175,32 +175,9 @@ export function Review() {
     return
   }
 
-  async function handleDeclaration() {
-    const confirmedDeclaration = await openModal<boolean | null>((close) => {
-      if (reviewActionConfiguration.messages.modal === undefined) {
-        // eslint-disable-next-line no-console
-        console.error(
-          'Tried to render declare modal without message definitions.'
-        )
-        return null
-      }
-
-      return (
-        <ReviewComponent.ActionModal.Accept
-          action="Declare"
-          close={close}
-          copy={{
-            ...reviewActionConfiguration.messages.modal,
-            eventLabel: config.label
-          }}
-        />
-      )
-    })
-
-    if (confirmedDeclaration) {
-      reviewActionConfiguration.onConfirm(eventId)
-      closeActionView(slug)
-    }
+  function handleDeclaration() {
+    reviewActionConfiguration.onConfirm(eventId)
+    closeActionView(slug)
   }
 
   async function handleRejection() {
@@ -323,8 +300,10 @@ export function Review() {
         onAnnotationChange={(values) => setAnnotation(values)}
         onEdit={handleEdit}
       >
-        <ReviewComponent.Actions
+        <ReviewComponent.ConfirmActions
+          action="Declare"
           canSendIncomplete={isActionAllowed(ActionType.NOTIFY)}
+          eventLabel={config.label}
           icon={reviewActionConfiguration.icon}
           incomplete={reviewActionConfiguration.incomplete}
           messages={reviewActionConfiguration.messages}
