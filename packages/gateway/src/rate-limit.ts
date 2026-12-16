@@ -52,10 +52,11 @@ const withRateLimit = <A extends any[], R>(
   }
 
   return async function (...args: A) {
-    const [requests] = await redis
+    // Create the key with its TTL only if missing, so later requests don't extend the window
+    const [, requests] = await redis
       .multi()
+      .set(key, 0, { PX: TTL_IN_MS, NX: true })
       .incr(key)
-      .pExpire(key, TTL_IN_MS)
       .exec()
 
     const requestsNumber = Number(requests)

@@ -120,6 +120,27 @@ describe('Rate limit', () => {
     )
   })
 
+  it('does not extend the window on later requests', async () => {
+    const call = async () => {
+      fetch.mockResponseOnce(
+        JSON.stringify({ username: 'u', id: '123', scope: [], status: 'active' })
+      )
+      await resolvers.Query.verifyPasswordById(
+        {},
+        { id: '123', password: 'test' },
+        { headers: authHeaderRegAgent },
+        { fieldName: 'verifyPasswordById' }
+      )
+    }
+    const key = 'ba7022f0ff4822:verifyPasswordById'
+
+    await call()
+    await redis.pExpire(key, 1000) // pretend the window is nearly over
+    await call()
+
+    expect(await redis.pTTL(key)).toBeLessThanOrEqual(1000)
+  })
+
   it('does not throw RateLimitError when called exactly 10 times', async () => {
     for (let i = 1; i <= 9; i++) {
       fetch.mockResponseOnce(
