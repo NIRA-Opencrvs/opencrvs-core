@@ -34,7 +34,7 @@ import { modifyUserDetails } from '@client/profile/profileActions'
 import { queries as profileQueries } from '@client/profile/queries'
 import { IStoreState } from '@client/store'
 import { gqlToDraftTransformer } from '@client/transformer'
-import { GET_USER, SEARCH_USERS } from '@client/user/queries'
+import { GET_USER } from '@client/user/queries'
 import { IUserAuditForm, userAuditForm } from '@client/user/user-audit'
 import { getToken, getTokenPayload } from '@client/utils/authUtils'
 import { findScope } from '@opencrvs/commons/client'
@@ -330,10 +330,7 @@ export const userFormReducer: LoopReducer<IUserFormState, UserFormAction> = (
           () =>
             client.mutate({
               mutation,
-              variables,
-              refetchQueries: [
-                { query: SEARCH_USERS, variables: { count: 10, skip: 0 } }
-              ]
+              variables
             }),
           {
             successActionCreator: () =>
