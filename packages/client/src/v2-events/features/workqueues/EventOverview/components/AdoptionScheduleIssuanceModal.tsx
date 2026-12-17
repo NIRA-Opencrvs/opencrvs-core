@@ -35,7 +35,8 @@ export function AdoptionScheduleIssuanceModal({
     locations,
     users,
     certificateConfig,
-    language
+    language,
+    preview: false
   })
   const [pending, setPending] = useState(false)
 

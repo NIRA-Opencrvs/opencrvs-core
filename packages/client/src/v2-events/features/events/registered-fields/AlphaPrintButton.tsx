@@ -121,7 +121,8 @@ export const AlphaPrintButton = {
       locations,
       users,
       certificateConfig,
-      language
+      language,
+      preview: false
     })
 
     const handlePrint = async () => {
