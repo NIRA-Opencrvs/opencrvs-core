@@ -33,7 +33,8 @@ export function PrintAdoptionScheduleModal({
     locations,
     users,
     certificateConfig,
-    language
+    language,
+    preview: false
   })
   const [pending, setPending] = useState(false)
 

@@ -155,8 +155,9 @@ export const usePrintableCertificate = ({
   users,
   certificateConfig,
   language,
-  annotation // in-progress print-form answers (e.g. collector.childToPrint),
+  annotation, // in-progress print-form answers (e.g. collector.childToPrint),
   // supplied by the review page before the PRINT_CERTIFICATE action is submitted.
+  preview = true
 }: {
   event: EventDocument
   config: EventConfig
@@ -165,6 +166,8 @@ export const usePrintableCertificate = ({
   certificateConfig?: CertificateTemplateConfig
   language?: LanguageConfig
   annotation?: EventState
+  /** Build the on-screen preview (svgCode). Set false when only preparePdfCertificate is used: it compiles its own SVG on print. */
+  preview?: boolean
 }) => {
   const { eventConfiguration } = useEventConfiguration(event.type)
   const { config: appConfig } = useSelector(getOfflineData)
@@ -195,7 +198,7 @@ export const usePrintableCertificate = ({
   useEffect(() => {
     let cancelled = false
 
-    if (!metadata.legalStatuses?.REGISTERED) {
+    if (!preview || !metadata.legalStatuses?.REGISTERED) {
       setPreviewQrCode(undefined)
       return
     }
@@ -224,6 +227,7 @@ export const usePrintableCertificate = ({
       cancelled = true
     }
   }, [
+    preview,
     event.type,
     event.id,
     metadata.legalStatuses?.REGISTERED?.registrationNumber,
@@ -238,7 +242,7 @@ export const usePrintableCertificate = ({
   // modifiedMetadata, declaration and certificateFonts are derived from event, eventConfiguration and certificateConfig.
   const svgCode = useMemo(
     () =>
-      language && certificateConfig?.svg
+      preview && language && certificateConfig?.svg
         ? addFontsToSvg(
             compileSvg({
               templateString: certificateConfig.svg,
@@ -258,6 +262,7 @@ export const usePrintableCertificate = ({
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
+      preview,
       event,
       eventConfiguration,
       certificateConfig,
@@ -289,7 +294,8 @@ export const usePrintableCertificate = ({
     }
   }, [svgCode])
 
-  if (!svgCode || !language || !certificateConfig?.svg) {
+  // svgCode is null without preview, but preparePdfCertificate is still needed
+  if (!language || !certificateConfig?.svg) {
     return { svgCode: null }
   }
 
