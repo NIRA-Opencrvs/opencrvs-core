@@ -41,10 +41,31 @@ import { getOfflineData } from '@client/offline/selectors'
 import { useEventConfiguration } from '../features/events/useEventConfiguration'
 import { hasStringFilename } from '../utils'
 
-/**
- * Builds the compact JSON payload embedded directly in the certificate's QR
- * code. The QR is fully self-contained (no server lookup needed).
- */
+function getAdoptionBrn(declaration: EventState, child: string) {
+  // Older single-child records can have a numbered lookup but still store
+  // the BRN under child.*. Never use those values for a sibling.
+  const storedBrn = declaration[`${child}.birthRegistrationNumber`]
+  const query =
+    declaration[`${child}.lookupQuery`] ??
+    (child === 'child1' && !storedBrn
+      ? declaration['child.lookupQuery']
+      : undefined)
+
+  // A direct BRN lookup hides the separate birthRegistrationNumber field.
+  // A six-character tracking ID must never be printed as a BRN.
+  if (typeof query === 'string' && /^[A-Z0-9]{12}$/i.test(query.trim())) {
+    return query.trim().toUpperCase()
+  }
+
+  const brn =
+    storedBrn ||
+    (child === 'child1'
+      ? declaration['child.birthRegistrationNumber']
+      : undefined)
+  return typeof brn === 'string' ? brn.trim().toUpperCase() : ''
+}
+
+/** Builds the text embedded directly in the certificate's QR code. */
 function buildQrPayload(
   eventType: string,
   metadata: {
@@ -59,20 +80,13 @@ function buildQrPayload(
   const isDeathEvent = eventType === 'death'
   const isAdoptionEvent = eventType === 'adoption'
 
-  // Same dual-shape lookup used in resolveChildField / adoptionCertificateRegistrationNumber:
-  // 'collector.childToPrint' may show up nested (declaration.collector.childToPrint)
-  // or flat (annotation['collector.childToPrint']), depending on where in the
-  // pipeline this is read from. Check both, fall back to child1.
-  const selectedChild = isAdoptionEvent
-    ? (childToPrint ??
-      (declaration as any)?.collector?.childToPrint ??
-      'child1')
-    : undefined
-  const namePrefix = isAdoptionEvent
-    ? selectedChild
-    : isDeathEvent
-      ? 'deceased'
-      : 'child'
+  let namePrefix = isDeathEvent ? 'deceased' : 'child'
+  if (isAdoptionEvent) {
+    const collector = declaration.collector as
+      | { childToPrint?: string }
+      | undefined
+    namePrefix = childToPrint ?? collector?.childToPrint ?? 'child1'
+  }
 
   let name = declaration[`${namePrefix}.name`] as
     | { firstname?: string; middlename?: string; surname?: string }
@@ -95,15 +109,10 @@ function buildQrPayload(
     : dob
   const registrationNumberLabel = isDeathEvent ? 'DRN' : 'BRN'
 
-  // Adoption's reg number is the selected child's own BRN from the linked
-  // birth record — not metadata.legalStatuses, which isn't populated the
-  // same way for adoption events.
+  // The adoption event has its own registration number. Only the linked
+  // birth record identifies the child's BRN.
   const registrationNumberValue = isAdoptionEvent
-    ? ((declaration[`${namePrefix}.birthRegistrationNumber`] as
-        | string
-        | undefined) ??
-      (declaration['child.birthRegistrationNumber'] as string | undefined) ??
-      '')
+    ? getAdoptionBrn(declaration, namePrefix)
     : (metadata.legalStatuses?.REGISTERED?.registrationNumber ?? '')
 
   const lines = [
@@ -195,26 +204,23 @@ export const usePrintableCertificate = ({
   const [previewQrCode, setPreviewQrCode] = useState<string>()
   const [embeddedPreviewSvg, setEmbeddedPreviewSvg] = useState<string>()
 
+  const childToPrint = annotation?.['collector.childToPrint'] as
+    | string
+    | undefined
+  const previewPayload =
+    preview && metadata.legalStatuses.REGISTERED
+      ? buildQrPayload(event.type, metadata, declaration, childToPrint)
+      : undefined
+
   useEffect(() => {
     let cancelled = false
 
-    if (!preview || !metadata.legalStatuses?.REGISTERED) {
+    if (!previewPayload) {
       setPreviewQrCode(undefined)
       return
     }
 
-    QRCode.toDataURL(
-      buildQrPayload(
-        event.type,
-        metadata,
-        declaration,
-        annotation?.['collector.childToPrint'] as string | undefined
-      ),
-      {
-        width: 200,
-        margin: 1
-      }
-    )
+    QRCode.toDataURL(previewPayload, { width: 200, margin: 1 })
       .then((dataUrl) => {
         if (!cancelled) {
           setPreviewQrCode(dataUrl)
@@ -226,13 +232,7 @@ export const usePrintableCertificate = ({
     return () => {
       cancelled = true
     }
-  }, [
-    preview,
-    event.type,
-    event.id,
-    metadata.legalStatuses?.REGISTERED?.registrationNumber,
-    annotation?.['collector.childToPrint'] // re-run when child selection changes
-  ])
+  }, [previewPayload])
 
   const adminLevels = appConfig.ADMIN_STRUCTURE
 
@@ -325,9 +325,12 @@ export const usePrintableCertificate = ({
         updatedEvent.type,
         updatedMetadata,
         declarationWithResolvedImages,
-        lastPrintAction?.annotation?.['collector.childToPrint'] as
-          | string
-          | undefined
+        // The current print action is saved after preparing the PDF.
+        // Prefer the preview selection over a previously printed sibling.
+        childToPrint ??
+          (lastPrintAction?.annotation?.['collector.childToPrint'] as
+            | string
+            | undefined)
       ),
       { width: 200, margin: 1 }
     )
