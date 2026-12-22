@@ -53,7 +53,37 @@ interface HttpError extends Error {
   statusCode: number
 }
 
-async function fetchHttpFieldValue(
+/**
+ * Resolves `$window...` templates and `field(...)` references in an HTTP field body into a NEW object.
+ *
+ * The configuration must never be written to: it is the event configuration held in the query cache
+ * and shared by every record. Resolving into it in place used to replace the templates with the first
+ * request's values (e.g. that page's pathname), and every later request, on any record, sent those
+ * stale values again until the event configuration was refetched.
+ */
+export function resolveHttpFieldBody(
+  body: HttpField['configuration']['body'],
+  systemVariables: SystemVariables,
+  form: Record<string, FieldValue>
+): Record<string, unknown> | undefined {
+  if (!body) {
+    return undefined
+  }
+
+  return Object.fromEntries(
+    Object.entries(body).map(([key, value]) => {
+      if (isTemplateVariable(value) && value) {
+        return [key, getMixedPath(systemVariables, value)]
+      }
+      if (isFieldReference(value)) {
+        return [key, parseFieldReferenceToValue(value, form)]
+      }
+      return [key, value]
+    })
+  )
+}
+
+export async function fetchHttpFieldValue(
   cfg: Omit<HttpField['configuration'], 'trigger'>,
   systemVariables: SystemVariables,
   form: Record<string, FieldValue>
@@ -67,21 +97,11 @@ async function fetchHttpFieldValue(
     }
   }
 
-  if (cfg.body) {
-    for (const [k, v] of Object.entries(cfg.body)) {
-      if (isTemplateVariable(v) && v) {
-        cfg.body[k] = getMixedPath(systemVariables, v)
-      } else if (isFieldReference(v)) {
-        cfg.body[k] = parseFieldReferenceToValue(v, form)
-      } else {
-        cfg.body[k] = v
-      }
-    }
-  }
+  const body = resolveHttpFieldBody(cfg.body, systemVariables, form)
 
   const res = await fetchWithTimeout(url, {
     method: cfg.method,
-    body: cfg.body ? JSON.stringify(cfg.body) : undefined,
+    body: body ? JSON.stringify(body) : undefined,
     timeout: cfg.timeout,
     headers: cfg.headers
   })
